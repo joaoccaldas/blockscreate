@@ -17,7 +17,7 @@ const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // How much capacity each source provides, and what each machine draws.
 const SOURCE_CAP = { generator: 5, windmill: 2 };
-const CONSUMERS = ['auto_miner', 'smelter', 'factory'];
+const CONSUMERS = ['auto_miner', 'smelter', 'factory', 'turret'];
 
 export class PowerGrid {
   constructor() { this._ids = null; }

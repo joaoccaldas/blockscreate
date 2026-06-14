@@ -125,6 +125,7 @@ export class SettlerManager {
     // Pure economic record (not the player's inventory) so a living town
     // visibly accumulates goods even while the player is elsewhere.
     this.stock = { food: 0, wood: 0, ore: 0, wheat: 0, ...(saved?.stock || {}) };
+    this.blueprintPlans = saved?.blueprintPlans || [];
     if (saved?.settlers) this.settlers = saved.settlers.map((d) => Settler.load(d));
   }
 
@@ -385,16 +386,35 @@ export class SettlerManager {
   }
 
   _isBuildTarget(world, target) {
-    if (!target || target.kind !== 'build_site') return false;
+    if (!target) return false;
+    if (target.kind === 'blueprint_site') {
+      return this.blueprintPlans.some(p => p.x === target.x && p.y === target.y) && world.get(target.x, target.y) === 43; // 43 is build_site marker
+    }
+    if (target.kind !== 'build_site') return false;
     return world.get(target.x, target.y) === this._buildIds().site;
   }
 
   _findBuildSite(world, s) {
-    const ids = this._buildIds();
     const cx = Math.round(s.x);
     const cy = Math.round(s.y);
     let best = null;
     let bestD = Infinity;
+
+    // 1. Check blueprint plans first
+    if (this.blueprintPlans && this.blueprintPlans.length > 0) {
+      // Clean up invalid ones
+      this.blueprintPlans = this.blueprintPlans.filter(p => world.get(p.x, p.y) === 43);
+      
+      for (let i = 0; i < this.blueprintPlans.length; i++) {
+        const p = this.blueprintPlans[i];
+        const d = Math.abs(p.x - cx) + Math.abs(p.y - cy);
+        if (d < bestD) { bestD = d; best = p; }
+      }
+      if (best) return best;
+    }
+
+    // 2. Legacy build sites
+    const ids = this._buildIds();
     const R = 12;
     for (let y = cy - R; y <= cy + R; y++) {
       for (let x = cx - R; x <= cx + R; x++) {
@@ -409,6 +429,14 @@ export class SettlerManager {
 
   _completeBuildSite(world, target) {
     if (!this._isBuildTarget(world, target)) return 0;
+
+    if (target.kind === 'blueprint_site') {
+      // Remove from plans
+      this.blueprintPlans = this.blueprintPlans.filter(p => p.x !== target.x || p.y !== target.y);
+      world.set(target.x, target.y, target.id); // Place the actual block
+      return 1;
+    }
+
     const ids = this._buildIds();
     let placed = 0;
     world.set(target.x, target.y, AIR);
@@ -461,6 +489,11 @@ export class SettlerManager {
   }
 
   serialize() {
-    return { home: this.home, stock: this.stock, settlers: this.settlers.map((s) => s.serialize()) };
+    return { 
+      home: this.home, 
+      stock: this.stock, 
+      blueprintPlans: this.blueprintPlans,
+      settlers: this.settlers.map((s) => s.serialize()) 
+    };
   }
 }

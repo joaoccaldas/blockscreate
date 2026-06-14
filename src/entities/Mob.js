@@ -40,6 +40,9 @@ export const MOB_TYPES = {
   raider: { sprite: 'raider', w: 0.8, h: 1.8, hp: 16, hostile: true, damage: 12, speed: 3.2, color: '#8a3b3b', drop: 'copper', dropN: 1, cp: 6 },
   bandit: { sprite: 'bandit', w: 0.8, h: 1.8, hp: 20, hostile: true, damage: 14, speed: 3.4, color: '#5b3b6a', drop: 'iron', dropN: 1, cp: 8 },
   machine: { sprite: 'machine', w: 1.1, h: 1.4, hp: 26, hostile: true, damage: 16, speed: 2.6, color: '#5a5e66', drop: 'coal', dropN: 2, cp: 10 },
+
+  // ---- The Anomaly ----
+  glitch_entity: { sprite: 'glitch', w: 1.0, h: 1.8, hp: 999, hostile: true, damage: 15, speed: 2.0, color: '#00ff00', drop: 'paradox_core', dropN: 1, cp: 50, isGlitch: true },
 };
 
 export class Mob {
@@ -63,6 +66,11 @@ export class Mob {
     this.command = 'follow'; // tamed companion command: follow, stay, guard
     this.mounted = false;
     this.cargo = [];
+    if (this.def.isGlitch) {
+      this.glitchWords = ["HACK", "VOID", "DATA", "NULL", "EXIT", "CORE"];
+      this.glitchCode = this.glitchWords[Math.floor(Math.random() * this.glitchWords.length)];
+      this.glitchProgress = 0;
+    }
   }
 
   /**

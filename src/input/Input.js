@@ -54,6 +54,9 @@ export class Input {
 
     this._on(window, 'keydown', (e) => {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k >= 'a' && k <= 'z' && e.key.length === 1) {
+        this.handlers.onType?.(k.toUpperCase());
+      }
       if (map[k] !== undefined) { this.state[map[k]] = true; e.preventDefault(); }
       if (k >= '1' && k <= '9') {
         this.handlers.onHotbar?.(Math.min(HOTBAR_SIZE - 1, parseInt(k, 10) - 1));

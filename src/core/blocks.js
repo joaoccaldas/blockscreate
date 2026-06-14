@@ -43,11 +43,11 @@ const defs = [
   { id: 9,  name: 'planks',     label: 'Wood Planks',  solid: true,  hardness: 1.0, tool: 'axe',     colors: { base: '#b78a4e', top: '#c89a5c', side: '#9e7740' }, era: 'stone' },
 
   // Ores
-  { id: 10, name: 'coal_ore',   label: 'Coal Ore',     solid: true,  hardness: 2.2, tool: 'pickaxe', minTier: 1, colors: { base: '#5a5a5a', top: '#6a6a6a', side: '#484848' }, era: 'stone', drops: 'coal', fleck: '#1a1a1a' },
-  { id: 11, name: 'copper_ore', label: 'Copper Ore',   solid: true,  hardness: 2.6, tool: 'pickaxe', minTier: 1, colors: { base: '#857c6e', top: '#968b7b', side: '#6f675b' }, era: 'bronze', drops: 'copper_ore', fleck: '#c87f4a' },
-  { id: 12, name: 'tin_ore',    label: 'Tin Ore',      solid: true,  hardness: 2.6, tool: 'pickaxe', minTier: 1, colors: { base: '#8a8a86', top: '#9b9b96', side: '#727270' }, era: 'bronze', drops: 'tin_ore', fleck: '#d8d8d0' },
-  { id: 13, name: 'iron_ore',   label: 'Iron Ore',     solid: true,  hardness: 3.2, tool: 'pickaxe', minTier: 2, colors: { base: '#8a7f76', top: '#9a8e84', side: '#736a62' }, era: 'iron', drops: 'iron_ore', fleck: '#d6b8a0' },
-  { id: 14, name: 'gold_ore',   label: 'Gold Ore',     solid: true,  hardness: 3.0, tool: 'pickaxe', minTier: 2, colors: { base: '#8a8260', top: '#9c9470', side: '#726b4f' }, era: 'iron', drops: 'gold_ore', fleck: '#f4d24a' },
+  { id: 10, name: 'coal_ore',   label: 'Coal Ore',     solid: true,  hardness: 2.2, tool: 'pickaxe', minTier: 1, colors: { base: '#5a5a5a', top: '#6a6a6a', side: '#484848' }, era: 'stone', drops: 'coal', fleck: '#1a1a1a', fleckShape: 'square' },
+  { id: 11, name: 'copper_ore', label: 'Copper Ore',   solid: true,  hardness: 2.6, tool: 'pickaxe', minTier: 1, colors: { base: '#857c6e', top: '#968b7b', side: '#6f675b' }, era: 'bronze', drops: 'copper_ore', fleck: '#c87f4a', fleckShape: 'diamond' },
+  { id: 12, name: 'tin_ore',    label: 'Tin Ore',      solid: true,  hardness: 2.6, tool: 'pickaxe', minTier: 1, colors: { base: '#8a8a86', top: '#9b9b96', side: '#727270' }, era: 'bronze', drops: 'tin_ore', fleck: '#d8d8d0', fleckShape: 'circle' },
+  { id: 13, name: 'iron_ore',   label: 'Iron Ore',     solid: true,  hardness: 3.2, tool: 'pickaxe', minTier: 2, colors: { base: '#8a7f76', top: '#9a8e84', side: '#736a62' }, era: 'iron', drops: 'iron_ore', fleck: '#d6b8a0', fleckShape: 'plus' },
+  { id: 14, name: 'gold_ore',   label: 'Gold Ore',     solid: true,  hardness: 3.0, tool: 'pickaxe', minTier: 2, colors: { base: '#8a8260', top: '#9c9470', side: '#726b4f' }, era: 'iron', drops: 'gold_ore', fleck: '#f4d24a', fleckShape: 'star' },
 
   // Crafted / civilization building blocks
   { id: 15, name: 'cobblestone',label: 'Cobblestone',  solid: true,  hardness: 1.8, tool: 'pickaxe', minTier: 1, colors: { base: '#6f6f6f', top: '#808080', side: '#5c5c5c' }, era: 'stone' },
@@ -68,8 +68,8 @@ const defs = [
 
   // Origin-of-life era
   { id: 28, name: 'primordial_mud',      label: 'Primordial Mud',     solid: true,  hardness: 0.25, tool: 'hand',   colors: { base: '#276f68', top: '#3fb8a8', side: '#1d514d' }, era: 'cell', drops: 'primordial_mud' },
-  { id: 29, name: 'nutrient_blob',       label: 'Nutrient Blob',      solid: true,  hardness: 0.15, tool: 'hand',   colors: { base: '#73e06a', top: '#b8ff85', side: '#3aa84d' }, era: 'cell', drops: 'nutrient_blob', light: 0.15 },
-  { id: 30, name: 'mineral_vent',        label: 'Mineral Vent',       solid: true,  hardness: 0.35, tool: 'hand',   colors: { base: '#506a76', top: '#9bd6e0', side: '#35424a' }, era: 'cell', drops: 'mineral_vent', light: 0.25 },
+  { id: 29, name: 'nutrient_blob',       label: 'Nutrient Blob',      solid: false, hardness: 0.15, tool: 'hand',   colors: { base: '#73e06a', top: '#b8ff85', side: '#3aa84d' }, era: 'cell', drops: 'nutrient_blob', light: 0.15 },
+  { id: 30, name: 'mineral_vent',        label: 'Mineral Vent',       solid: false, hardness: 0.35, tool: 'hand',   colors: { base: '#506a76', top: '#9bd6e0', side: '#35424a' }, era: 'cell', drops: 'mineral_vent', light: 0.25 },
   { id: 31, name: 'lipid_membrane',      label: 'Lipid Membrane',     solid: true,  hardness: 0.2,  tool: 'hand',   colors: { base: '#e8a8ff', top: '#ffd6ff', side: '#9f66c8' }, era: 'cell', drops: 'lipid_membrane' },
 
   // Bronze Age farming
@@ -95,10 +95,13 @@ const defs = [
   // Conveyor: a non-solid belt that links machines into supply lines so factories
   // get fed (see systems/IndustryNetwork.js). Walkable, cheap, no pollution.
   { id: 46, name: 'conveyor', label: 'Conveyor Belt', solid: false, hardness: 0.6, tool: 'pickaxe', colors: { base: '#3c4250', top: '#aeb6c2', side: '#272c36' }, era: 'industrial' },
+  { id: 62, name: 'storage_vault', label: 'Storage Vault', solid: true, hardness: 2.2, tool: 'pickaxe', colors: { base: '#4b5563', top: '#6b7280', side: '#374151' }, era: 'industrial' },
+  { id: 63, name: 'filter_sorter', label: 'Filter Sorter', solid: false, hardness: 0.8, tool: 'pickaxe', colors: { base: '#3b82f6', top: '#60a5fa', side: '#2563eb' }, era: 'industrial', light: 0.2 },
   // Power grid: a coal generator (dirty, high capacity) feeds machines through
   // power lines (see systems/PowerGrid.js). Windmills are the clean alternative.
   { id: 47, name: 'generator',  label: 'Coal Generator', solid: true,  hardness: 2.6, tool: 'pickaxe', minTier: 2, colors: { base: '#4a3c30', top: '#7a5a2c', side: '#2e251d' }, era: 'industrial', light: 0.45 },
   { id: 48, name: 'power_line', label: 'Power Line',     solid: false, hardness: 0.4, tool: 'pickaxe', colors: { base: '#3a2f22', top: '#e0b24a', side: '#241c12' }, era: 'industrial', light: 0.08 },
+  { id: 61, name: 'turret',     label: 'Auto Turret',    solid: true,  hardness: 3.5, tool: 'pickaxe', colors: { base: '#882222', top: '#aa3333', side: '#551111' }, era: 'industrial', light: 0.2 },
 
   // Deep mining layer: below ~50 tiles the stone hardens, magma pools glow as a
   // hazard, and crystal — the deep-time treasure — only forms down there.
@@ -175,7 +178,51 @@ const defs = [
     interact: (game, x, y) => {
       game.fillGhostBlock?.(x, y);
     }
-  }
+  },
+  {
+    id: 64, name: 'glitch_wireframe', label: 'Corrupted Data', solid: true, hardness: 2.0, tool: 'hand',
+    colors: { base: 'rgba(255, 0, 255, 0.4)', top: 'rgba(255, 0, 255, 0.8)', side: 'rgba(100, 0, 100, 0.5)' }, era: 'stone', light: 0.5,
+    interact: (game, x, y) => {
+      if (game.inventory.count('matrix_shard') > 0) {
+        game.inventory.remove('matrix_shard', 1);
+        game.world.set(x, y, 1); // Turns into grass
+        game.audio?.play('level_up');
+        game.particles.burst(x+0.5, y+0.5, '#00ff00', 10);
+        game.hud?.toast('Glitch patched.', 1500);
+      } else {
+        game.hud?.toast('Requires a Matrix Shard to patch.', 2000);
+      }
+    }
+  },
+  {
+    id: 65, name: 'paradox_core', label: 'Paradox Core', solid: true, hardness: 5.0, tool: 'pickaxe',
+    colors: { base: '#ff00ff', top: '#00ffff', side: '#ffff00' }, era: 'stack', light: 1.5,
+    interact: (game, x, y) => {
+      // Activating the paradox core transmutes all surrounding blocks randomly
+      game.audio?.play('level_up');
+      game.particles.burst(x+0.5, y+0.5, '#ffffff', 30);
+      game.hud?.toast('Reality warped!', 2000);
+      for(let dy=-2; dy<=2; dy++){
+        for(let dx=-2; dx<=2; dx++){
+          if(Math.random()<0.5 && game.world.get(x+dx, y+dy) !== AIR) {
+            game.world.set(x+dx, y+dy, Math.floor(Math.random() * 20) + 1);
+          }
+        }
+      }
+      game.world.set(x, y, AIR); // Consumes itself
+    }
+  },
+  {
+    id: 66, name: 'reality_engine_core', label: 'Reality Engine Core', solid: true, hardness: 99, tool: 'pickaxe',
+    colors: { base: '#2b005e', top: '#5e00b3', side: '#1d0040' }, era: 'stack', light: 0.9, fleck: '#00ffff',
+    interact: (game, x, y) => {
+      // Megastructure win condition trigger
+      if (game.startMegastructureSequence) {
+        game.startMegastructureSequence(x, y);
+      }
+    }
+  },
+  { id: 67, name: 'reality_engine_casing', label: 'Engine Casing', solid: true, hardness: 5.0, tool: 'pickaxe', colors: { base: '#1a1a24', top: '#2c2c3d', side: '#0e0e14' }, era: 'stack' }
 ];
 
 // fix accidental typo above without breaking the table layout

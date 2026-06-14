@@ -43,6 +43,21 @@ export class Particles {
     }
   }
 
+  /** Physics debris chunks that bounce slightly */
+  debris(x, y, color, n = 3) {
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2;
+      const spd = 2 + Math.random() * 4;
+      this.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, {
+        color,
+        life: 0.8 + Math.random() * 0.4,
+        size: 0.15 + Math.random() * 0.1,
+        gravity: 25, // Fall faster
+        isDebris: true // Handled by Renderer
+      });
+    }
+  }
+
   update(dt) {
     const l = this.list;
     for (let i = l.length - 1; i >= 0; i--) {

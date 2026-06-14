@@ -41,7 +41,7 @@ const cellWorld = new World({ seed: 2026, eraId: 'cell' });
 cellWorld.generate();
 assert.ok(cellWorld.grid.includes(blockId('nutrient_blob')), 'cell era has nutrient blobs');
 assert.ok(cellWorld.grid.includes(blockId('mineral_vent')), 'cell era has mineral vents');
-assert.ok(isSolid(cellWorld.get(cellWorld.spawn.x, cellWorld.spawn.y + 1)), 'cell era spawn has ground');
+assert.ok([blockId('water'), blockId('nutrient_blob')].includes(cellWorld.get(cellWorld.spawn.x, cellWorld.spawn.y)), 'cell era spawn is in open water or nutrient');
 assert.ok(cellWorld.biomeAtLocal(cellWorld.spawn.x).id, 'cell era has biome lookup');
 ok('first-cell world generates nutrients and vents');
 

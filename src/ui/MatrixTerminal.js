@@ -5,15 +5,28 @@ export class MatrixTerminal {
     this.logEl = document.getElementById('matrixLog');
     this.puzzleEl = document.getElementById('matrixPuzzle');
     this.hackBtn = document.getElementById('matrixHackBtn');
+    this.architectBtn = document.getElementById('matrixArchitectBtn');
     
     document.getElementById('matrixClose').onclick = () => this.close();
     this.hackBtn.onclick = () => this.tryHack();
+    this.architectBtn.onclick = () => {
+      this.close();
+      if (this.game.architectDesk) this.game.architectDesk.open();
+    };
   }
 
   open(x, y) {
     this.targetX = x;
     this.targetY = y;
     this.el.classList.remove('hidden');
+    
+    // Show Architect Desk button if player has acquired at least one Matrix Shard
+    if (this.game.inventory.count('matrix_shard') > 0) {
+      this.architectBtn.classList.remove('hidden');
+    } else {
+      this.architectBtn.classList.add('hidden');
+    }
+    
     this.game.audio?.play('ui');
     this.generatePuzzle();
   }

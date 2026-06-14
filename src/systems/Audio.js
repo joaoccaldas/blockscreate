@@ -133,6 +133,7 @@ export class Audio {
       case 'horn':   this._tone(150, 0.5, { type: 'sawtooth', vol: 0.32, slideTo: 120 });
                      setTimeout(() => this._tone(120, 0.6, { type: 'sawtooth', vol: 0.3, slideTo: 95 }), 260); break;
       case 'ui':     this._tone(660, 0.05, { type: 'square', vol: 0.18 }); break;
+      case 'hover':  this._tone(880, 0.03, { type: 'sine', vol: 0.05 }); break;
       default: break;
     }
   }

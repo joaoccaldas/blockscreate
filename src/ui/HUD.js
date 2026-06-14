@@ -29,6 +29,7 @@ export class HUD {
     this.cache = {};
     this._build();
     if (isTouch) this._buildTouchControls();
+    this._initTooltip();
     // On phones the stat panels crowd the play area; collapse them by default
     // (one tap on 📊 brings them back). Desktop keeps them open.
     if (isTouch) this.root.classList.add('info-collapsed');
@@ -110,15 +111,23 @@ export class HUD {
       <div id="cellHint" class="cell-hint hidden"></div>
       <div id="toast" class="toast hidden"></div>
       <div id="bigToast" class="big-toast hidden"></div>
-
-      <div id="hotbar" class="hotbar"></div>
+      <div id="loreFragment" class="lore-fragment hidden"></div>
+      
+      <div class="bottom-hud-container">
+        <div id="nextGoalWhisper" class="next-goal-whisper hidden"></div>
+        <div id="actionHint" class="action-hint hidden"></div>
+        <div id="hotbar" class="hotbar"></div>
+      </div>
 
       <div id="inventoryPanel" class="panel hidden">
-        <div class="panel-head">
-          <h2>🎒 Inventory</h2>
-          <button id="invSort" class="chip-btn" title="Sort backpack">⇅ Sort</button>
+        <div class="panel-head" style="justify-content: space-between; align-items: center; display: flex; width: 100%;">
+          <h2 style="margin:0;">🎒 Inventory</h2>
+          <div style="display:flex; gap: 8px;">
+            <button id="invQuickStack" class="chip-btn" title="Quick stack to town (if near)">📦 Quick Stack</button>
+            <button id="invSort" class="chip-btn" title="Sort backpack">⇅ Sort</button>
+          </div>
         </div>
-        <p class="muted small">Tap an item to move it to your selected hotbar slot.</p>
+        <p class="muted small" style="margin-top: 8px;">Tap an item to move it to your selected hotbar slot.</p>
         <div id="invGrid" class="grid"></div>
         <button class="close-btn" id="invClose">Close (E)</button>
       </div>
@@ -130,33 +139,34 @@ export class HUD {
       </div>
 
       <div id="pauseMenu" class="overlay hidden">
-        <div class="overlay-card">
-          <h2>⏸ Paused</h2>
-          <div class="pause-actions">
-            <button id="resumeBtn" class="btn primary">▶ Resume</button>
-            <button id="pInv" class="btn">🎒 Inventory</button>
-            <button id="pCraft" class="btn">🔨 Crafting</button>
-            <button id="pMarket" class="btn">🛒 Market</button>
-            <button id="pMap" class="btn">🗺️ Map of Space &amp; Time</button>
-            <button id="pJournal" class="btn">📖 Journal</button>
+        <div class="pause-minimal">
+          <h2 class="pause-title">BlocksCreate</h2>
+          <div class="pause-nav">
+            <button id="resumeBtn" class="pause-btn">▶ Resume</button>
+            <button id="pInv" class="pause-btn">🎒 Inventory</button>
+            <button id="pCraft" class="pause-btn">🔨 Crafting</button>
+            <button id="pJournal" class="pause-btn">📖 Codex</button>
+            <button id="pMarket" class="pause-btn">🛒 Market</button>
+            <button id="pMap" class="pause-btn">🗺️ Space &amp; Time</button>
           </div>
-          <div class="settings-block">
-            <label class="toggle"><span>🔊 Sound effects</span>
-              <input type="checkbox" id="setSound" ${s?.get('sound') ? 'checked' : ''}></label>
-            <label class="toggle"><span>🎵 Ambient music</span>
-              <input type="checkbox" id="setMusic" ${s?.get('music') ? 'checked' : ''}></label>
-            <label class="slider"><span>🔍 Zoom</span>
-              <input type="range" id="setZoom" min="0.7" max="1.6" step="0.05" value="${s?.get('zoomPref') ?? 1}"></label>
-            <label class="toggle"><span>♿ Reduce motion</span>
-              <input type="checkbox" id="setReduceMotion" ${s?.get('reduceMotion') ? 'checked' : ''}></label>
-            <label class="toggle"><span>📳 Vibration</span>
-              <input type="checkbox" id="setHaptics" ${s?.get('haptics') ? 'checked' : ''}></label>
+          
+          <div class="pause-divider"></div>
+          
+          <div class="settings-block minimal">
+            <label class="toggle"><span>🔊 Sound</span><input type="checkbox" id="setSound" ${s?.get('sound') ? 'checked' : ''}></label>
+            <label class="toggle"><span>🎵 Music</span><input type="checkbox" id="setMusic" ${s?.get('music') ? 'checked' : ''}></label>
+            <label class="slider"><span>🔍 Zoom</span><input type="range" id="setZoom" min="0.7" max="1.6" step="0.05" value="${s?.get('zoomPref') ?? 1}"></label>
+            <label class="toggle"><span>♿ Reduce motion</span><input type="checkbox" id="setReduceMotion" ${s?.get('reduceMotion') ? 'checked' : ''}></label>
+            <label class="toggle"><span>📳 Haptics</span><input type="checkbox" id="setHaptics" ${s?.get('haptics') ? 'checked' : ''}></label>
           </div>
-          <button id="pShare" class="btn">🔗 Share this reality</button>
-          <div class="pause-actions">
-            <button id="pSave" class="btn">💾 Save</button>
-            <button id="pExport" class="btn">⬇ Export</button>
-            <button id="pImport" class="btn">⬆ Import</button>
+          
+          <div class="pause-divider"></div>
+
+          <div class="pause-footer">
+            <button id="pShare" class="btn small">🔗 Share</button>
+            <button id="pSave" class="btn small">💾 Save</button>
+            <button id="pExport" class="btn small">⬇ Export</button>
+            <button id="pImport" class="btn small">⬆ Import</button>
           </div>
           <button id="pMenu" class="btn danger">🏠 Main Menu</button>
           <input id="importInput" type="file" accept="application/json" hidden />
@@ -307,6 +317,7 @@ export class HUD {
 
     this.el('invClose').onclick = () => this.h.onToggleInventory?.();
     this.el('invSort').onclick = () => this.h.onSortInventory?.();
+    this.el('invQuickStack').onclick = () => this.h.onQuickStack?.();
     this.el('craftClose').onclick = () => this.h.onToggleCrafting?.();
     this.el('pauseBtn').onclick = () => this.h.onPause?.();
     this.el('infoBtn').onclick = () => this.root.classList.toggle('info-collapsed');
@@ -449,18 +460,132 @@ export class HUD {
     this._toastT = setTimeout(() => t.classList.add('hidden'), ms);
   }
 
-  bigToast(msg, ms = 3000) {
+  bigToast(msg, ms = 3000, extraClass = '') {
     const t = this.el('bigToast');
     t.innerHTML = msg;
+    t.className = `big-toast pop ${extraClass}`;
+    clearTimeout(this._bigT);
+    this._bigT = setTimeout(() => { t.className = 'big-toast hidden'; }, ms);
+  }
+
+  showLoreFragment(text, ms = 6000) {
+    const t = this.el('loreFragment');
+    if (!t) return;
+    t.innerHTML = text;
     t.classList.remove('hidden');
     t.classList.add('pop');
-    clearTimeout(this._bigT);
-    this._bigT = setTimeout(() => { t.classList.add('hidden'); t.classList.remove('pop'); }, ms);
+    this.h.onType?.('lore_seen'); // just an audio trigger if needed
+    clearTimeout(this._loreT);
+    this._loreT = setTimeout(() => { t.classList.add('hidden'); }, ms);
+  }
+
+  updateNextGoalWhisper(text) {
+    const el = this.el('nextGoalWhisper');
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+    } else {
+      el.innerHTML = text;
+      el.classList.remove('hidden');
+    }
+  }
+
+  _initTooltip() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    const tip = document.getElementById('dynamicTooltip');
+    if (!tip) return;
+    const titleEl = document.getElementById('tooltipTitle');
+    const loreEl = document.getElementById('tooltipLore');
+    const statsEl = document.getElementById('tooltipStats');
+
+    const updatePosition = (e) => {
+      const x = e.clientX + 16;
+      const y = e.clientY + 16;
+      const ww = window.innerWidth;
+      const wh = window.innerHeight;
+      tip.style.left = Math.min(x, ww - tip.offsetWidth - 10) + 'px';
+      tip.style.top = Math.min(y, wh - tip.offsetHeight - 10) + 'px';
+    };
+
+    let activeEl = null;
+
+    document.addEventListener('mousemove', (e) => {
+      if (!tip.classList.contains('visible') || !activeEl) {
+        const target = document.elementFromPoint(e.clientX, e.clientY);
+        const dataTooltip = target?.closest('[data-tooltip]');
+        if (dataTooltip) {
+          activeEl = dataTooltip;
+          const label = dataTooltip.dataset.tooltip;
+          const lore = dataTooltip.dataset.lore;
+          const tier = dataTooltip.dataset.tier;
+          
+          titleEl.textContent = label || '';
+          loreEl.textContent = lore || '';
+          loreEl.style.display = lore ? 'block' : 'none';
+          
+          statsEl.innerHTML = '';
+          if (tier) statsEl.innerHTML += `<div class="tt-stat-row"><span>Tier:</span><span>${tier}</span></div>`;
+          if (dataTooltip.dataset.drops) statsEl.innerHTML += `<div class="tt-stat-row"><span>Drops:</span><span>${dataTooltip.dataset.drops}</span></div>`;
+          if (dataTooltip.dataset.hardness) statsEl.innerHTML += `<div class="tt-stat-row"><span>Hardness:</span><span>${dataTooltip.dataset.hardness}s</span></div>`;
+          
+          tip.classList.add('visible');
+          updatePosition(e);
+        }
+      } else {
+        updatePosition(e);
+        const target = document.elementFromPoint(e.clientX, e.clientY);
+        if (!target || !target.closest('[data-tooltip]')) {
+          tip.classList.remove('visible');
+          activeEl = null;
+        }
+      }
+    });
+  }
+  _updateWhisperState(game) {
+    // Only whisper in Bronze age or later (the simulation is 'waking up')
+    if (game.eraId === 'stone' || game.eraId === 'cell') {
+      this.updateNextGoalWhisper(null);
+      return;
+    }
+
+    // Determine the most pressing next goal
+    // 1. Next Age unlock requirements?
+    // 2. Are they close to an objective?
+    let nextGoal = null;
+    
+    // Look at active objectives that are close to completion
+    if (game.objectives && game.objectives.active) {
+      const activeObj = game.objectives.all().find(o => game.objectives.active.has(o.id));
+      if (activeObj) {
+        nextGoal = `Objective: ${activeObj.label}`;
+      }
+    }
+    
+    // Hardcoded logic for "One More Turn" synergy based on Era
+    if (game.eraId === 'bronze' && !game.civ.hasBuilt('forge')) {
+      nextGoal = "Construct a Forge to begin the Iron Age...";
+    } else if (game.eraId === 'iron' && game.civ.power < 10) {
+      nextGoal = `Generate Power (${game.civ.power}/10) to reach the Industrial Era...`;
+    } else if (game.eraId === 'industrial' && !game.civ.hasBuilt('matrix_terminal')) {
+      nextGoal = "Construct a Matrix Terminal to pierce the veil...";
+    } else if (game.eraId === 'stack') {
+      nextGoal = "The Architect is watching. Find the Reality Rift...";
+    }
+
+    if (nextGoal) {
+      this.updateNextGoalWhisper(nextGoal);
+    } else {
+      this.updateNextGoalWhisper(null);
+    }
   }
 
   // ---- per-frame update ----
 
   update(game) {
+    this._tick = (this._tick || 0) + 1;
+    if (this._tick % 60 === 0) {
+      this._updateWhisperState(game);
+    }
     const p = game.player;
     this.el('healthBar').style.width = `${p.health}%`;
     this.el('hungerBar').style.width = `${p.hunger}%`;
@@ -566,6 +691,26 @@ export class HUD {
         const target = game._getInteractTarget?.();
         interactBtn.style.opacity = target ? '1' : '0.3';
         interactBtn.classList.toggle('pop', !!target);
+      }
+    } else {
+      const actionEl = this.el('actionHint');
+      if (actionEl) {
+        const interactTarget = game._getInteractTarget?.();
+        const mounted = game._mountedCompanion?.();
+        const mountTarget = !mounted ? game._nearestCompanion?.(4) : null;
+        
+        if (mounted) {
+          actionEl.textContent = '[X] Dismount';
+          actionEl.classList.remove('hidden');
+        } else if (mountTarget && mountTarget.tamed) {
+          actionEl.textContent = '[X] Mount Companion';
+          actionEl.classList.remove('hidden');
+        } else if (interactTarget) {
+          actionEl.textContent = `[F] ${interactTarget.block?.label || 'Interact'}`;
+          actionEl.classList.remove('hidden');
+        } else {
+          actionEl.classList.add('hidden');
+        }
       }
     }
 
@@ -810,8 +955,13 @@ export class HUD {
     const color = item?.colors?.base || '#888';
     const label = item?.label || s.id;
     const tool = item?.kind === 'tool' ? ' tool' : '';
+    const lore = item?.lore || '';
+    const tier = item?.tier ? item.tier : '';
+    const drops = item?.drops ? (typeof item.drops === 'string' ? item.drops : 'Various') : '';
+    const hardness = item?.hardness || '';
+
     return key +
-      `<span class="swatch${tool}" style="background:${color}" title="${label}"></span>` +
+      `<span class="swatch${tool}" style="background:${color}" data-tooltip="${label}" data-lore="${lore}" data-tier="${tier}" data-drops="${drops}" data-hardness="${hardness}"></span>` +
       (s.n > 1 ? `<span class="count">${s.n}</span>` : '');
   }
 
@@ -824,13 +974,17 @@ export class HUD {
       const item = s ? getItem(s.id) : null;
       const color = item?.colors?.base || 'transparent';
       const tool = item?.kind === 'tool' ? ' tool' : '';
-      cell.innerHTML = s
-        ? `<span class="swatch${tool}" style="background:${color}"></span>` +
-          `<span class="inv-name">${item?.label || s.id}</span>` +
-          (s.n > 1 ? `<span class="count">${s.n}</span>` : '')
-        : '';
       if (s) {
-        cell.title = `${item?.label || s.id} ×${s.n} — tap to send to hotbar`;
+        const label = item?.label || s.id;
+        const lore = item?.lore || '';
+        const tier = item?.tier ? item.tier : '';
+        const drops = item?.drops ? (typeof item.drops === 'string' ? item.drops : 'Various') : '';
+        const hardness = item?.hardness || '';
+        cell.innerHTML = 
+          `<span class="swatch${tool}" style="background:${color}" data-tooltip="${label}" data-lore="${lore}" data-tier="${tier}" data-drops="${drops}" data-hardness="${hardness}"></span>` +
+          `<span class="inv-name">${label}</span>` +
+          (s.n > 1 ? `<span class="count">${s.n}</span>` : '');
+        cell.title = ''; // Replaced by dynamic tooltip
         cell.onclick = () => this.h.onPickSlot?.(i);
       }
       grid.appendChild(cell);
@@ -858,10 +1012,17 @@ export class HUD {
         : '';
       const row = document.createElement('div');
       row.className = 'craft-row' + (ok ? '' : ' disabled');
+      
+      const label = out?.label || r.out.id;
+      const lore = out?.lore || '';
+      const tier = out?.tier ? out.tier : '';
+      const drops = out?.drops ? (typeof out.drops === 'string' ? out.drops : 'Various') : '';
+      const hardness = out?.hardness || '';
+      
       row.innerHTML = `
-        <span class="swatch" style="background:${out?.colors?.base || '#888'}"></span>
+        <span class="swatch" style="background:${out?.colors?.base || '#888'}" data-tooltip="${label}" data-lore="${lore}" data-tier="${tier}" data-drops="${drops}" data-hardness="${hardness}"></span>
         <div class="craft-info">
-          <b>${out?.label || r.out.id} ×${r.out.n}</b>
+          <b>${label} ×${r.out.n}</b>
           <div class="ing-list">${ins}${station}</div>
         </div>
         <button ${ok ? '' : 'disabled'}>Craft</button>`;
@@ -919,6 +1080,26 @@ export class HUD {
     ctx.fillRect(m.px - 1, m.py - 1, 3, 3);
     ctx.fillStyle = '#ffe14a';
     ctx.fillRect(m.px, m.py, 1, 1);
+    
+    // Immersive Radar: Ping anomalies/raids
+    if (game.mobs) {
+      for (const mob of game.mobs) {
+        if (!mob.alive) continue;
+        const mx = Math.round(mob.x) - m.x0;
+        const my = Math.round(mob.y) - m.y0;
+        if (mx >= 0 && mx < m.w && my >= 0 && my < m.h) {
+          if (mob.type === 'glitch_entity') {
+            ctx.fillStyle = '#00ffcc'; // Cyan anomaly
+            ctx.fillRect(mx - 1, my - 1, 3, 3);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(mx, my, 1, 1);
+          } else if (mob.hostile) {
+            ctx.fillStyle = '#ff4444'; // Red hostile
+            ctx.fillRect(mx - 1, my - 1, 2, 2);
+          }
+        }
+      }
+    }
   }
 
   showCodex(show, tab = 'codex-journal') {
@@ -927,6 +1108,26 @@ export class HUD {
       this.root.querySelectorAll('.codex-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
       this.root.querySelectorAll('.codex-page').forEach(p => p.classList.toggle('hidden', p.id !== tab));
       this.el(tab).classList.remove('hidden');
+      
+      if (tab === 'codex-truth') {
+        const text = "The fragments are scattered. Seek the anomalies.";
+        const chars = ['\u030d', '\u030e', '\u0304', '\u0305', '\u033f', '\u0311', '\u0306', '\u0310', '\u0352', '\u0357', '\u0351', '\u0301', '\u0340', '\u0315', '\u0358', '\u031a', '\u0344', '\u034a', '\u034b', '\u034c', '\u0303', '\u0302', '\u030c', '\u0350', '\u0300', '\u030b', '\u030f', '\u0312', '\u0313', '\u0314', '\u033d', '\u0309', '\u0363', '\u0364', '\u0365', '\u0366', '\u0367', '\u0368', '\u0369', '\u036a', '\u036b', '\u036c', '\u036d', '\u036e', '\u036f', '\u033e', '\u035b', '\u0346', '\u031a', '\u0316', '\u0317', '\u0318', '\u0319', '\u031c', '\u031d', '\u0320', '\u0324', '\u0325', '\u0326', '\u0329', '\u032a', '\u032b', '\u032c', '\u032d', '\u032e', '\u032f', '\u0330', '\u0331', '\u0332', '\u0333', '\u0339', '\u033a', '\u033b', '\u033c', '\u0345', '\u0347', '\u0348', '\u0349', '\u034d', '\u034e', '\u0353', '\u0354', '\u0355', '\u0356', '\u0359', '\u035a', '\u0323'];
+        const p = this.el('truthBody').querySelector('p');
+        if (this._truthInterval) clearInterval(this._truthInterval);
+        this._truthInterval = setInterval(() => {
+          let res = '';
+          for (let c of text) {
+            res += c;
+            if (c === ' ') continue;
+            for (let i = 0; i < Math.random() * 3; i++) res += chars[Math.floor(Math.random() * chars.length)];
+          }
+          if (p) p.textContent = res;
+        }, 150);
+      } else {
+        if (this._truthInterval) clearInterval(this._truthInterval);
+      }
+    } else {
+      if (this._truthInterval) clearInterval(this._truthInterval);
     }
   }
   showMarket(show) { this.el('marketPanel').classList.toggle('hidden', !show); }

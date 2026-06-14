@@ -30,6 +30,8 @@ export class IndustryNetwork {
         smelter: blockId('smelter'),
         factory: blockId('factory'),
         conveyor: blockId('conveyor'),
+        vault: blockId('storage_vault'),
+        sorter: blockId('filter_sorter'),
       };
     }
     return this._ids;
@@ -112,6 +114,14 @@ export class IndustryNetwork {
 
     const denom = Math.max(1, smelters.length + factories.length);
     const fedFraction = (linkedSmelters + linkedFactories) / denom;
+    
+    // Check for advanced logistics
+    const hasSorter = [...belts].some(k => world.get(...unkey(k)) === ids.sorter);
+    const hasVault = [...belts].some(k => {
+      const [x, y] = unkey(k);
+      return [...NEIGHBORS].some(([dx, dy]) => world.get(x + dx, y + dy) === ids.vault);
+    });
+
     return {
       miners: miners.length,
       smelters: smelters.length,
@@ -120,8 +130,11 @@ export class IndustryNetwork {
       linkedSmelters,
       linkedFactories,
       fedFraction,
-      // Connected lines boost throughput up to +60%.
-      efficiency: 1 + 0.6 * fedFraction,
+      hasVault,
+      hasSorter,
+      // Connected lines boost throughput up to +60%, sorters double the bonus.
+      efficiency: 1 + (hasSorter ? 1.2 : 0.6) * fedFraction,
+      vaultMultiplier: hasVault ? 1.5 : 1.0, // Vaults increase miner output bounds
     };
   }
 }

@@ -20,6 +20,7 @@ import { SimulationAnomalyLog } from './systems/SimulationAnomalies.js';
 import { Timeline, DIVERGENCE } from './systems/Timeline.js';
 import { EraMarket } from './systems/EraMarket.js';
 import { Simulation } from './systems/Simulation.js';
+import { Glitches } from './systems/Glitches.js';
 import { AchievementLog } from './systems/Achievements.js';
 import { GuidanceHints } from './systems/GuidanceHints.js';
 import { SettlerManager } from './systems/Settlers.js';
@@ -118,7 +119,7 @@ export class Game {
     this.world.generate();
     this.player = new Player(this.world.spawn.x + 0.5, this.world.spawn.y);
     this._applyEraPlayerForm();
-    this.inventory = new Inventory();
+    this._setupInventory();
     this.civ = new Civilization(eraId);
     this.objectives = new ObjectiveTracker(eraId);
     this.structures = new StructureTracker();
@@ -130,11 +131,14 @@ export class Game {
     this.timeline = new Timeline();
     this.market = new EraMarket();
     this.simulation = new Simulation();
+    this.glitches = new Glitches(this);
     this.achievements = new AchievementLog();
     this.guidance = new GuidanceHints();
     this.settlers = new SettlerManager();
     this.mobs = [];
     this.eraStage = 0;
+    this.eraPlayTime = 0;
+    this.graceTimer = 30;
     this.realityPath = []; // the route of branches taken through the era graph
     this.eraPortal = null;
     // The first ever survival run begins one beat before life. This is a tiny,
@@ -158,7 +162,7 @@ export class Game {
     this.player = new Player(0, 0);
     this.player.load(save.player);
     this._applyEraPlayerForm();
-    this.inventory = new Inventory();
+    this._setupInventory();
     this.inventory.load(save.inventory);
     this.civ = new Civilization(this.eraId);
     this.civ.load(save.civ);
@@ -173,6 +177,8 @@ export class Game {
     this.timeline = new Timeline(save.timeline || {});
     this.market = new EraMarket(save.market || {});
     this.simulation = new Simulation(save.simulation || {});
+    this.glitches = new Glitches(this);
+    this.glitches.timer = save.glitches?.timer || 0;
     this.achievements = new AchievementLog(save.achievements || {});
     this.guidance = new GuidanceHints(save.guidance || {});
     this.settlers = new SettlerManager(save.settlers || null);
@@ -213,6 +219,119 @@ export class Game {
     }
   }
 
+
+  _updatePossibilityRifts(dt) {
+    if (this.mode !== MODE.SURVIVAL) return;
+    
+    // Manage active possibility rift
+    if (this.riftActive) {
+      this.riftTimer -= dt;
+      if (this.riftTimer <= 0) {
+        this.riftActive = false;
+        this.world = this._riftSavedState.world;
+        this.player = this._riftSavedState.player;
+        this.eraId = this._riftSavedState.eraId;
+        this.hud.root.dataset.era = this.eraId;
+        this.audio?.setEra?.(this.eraId);
+        this.hud?.bigToast(`🌀 <b>Reality Stabilized</b><br><small>You have returned to your origin timeline.</small>`, 3500);
+        this.particles.burst(this.player.x, this.player.y, '#fff', 50);
+        this.audio?.play('portal_close');
+      }
+      return;
+    }
+
+    // Spawn new rifts randomly (very rare, e.g. every 60s for testing)
+    this._riftSpawnTimer = (this._riftSpawnTimer || 0) + dt;
+    if (this._riftSpawnTimer > 60) {
+      this._riftSpawnTimer = 0;
+      if (Math.random() < 0.3 && this.rifts.length < 3) {
+        const x = this.player.x + (Math.random() * 20 - 10);
+        const y = this.world.heightAt(Math.floor(x));
+        this.rifts.push({ x, y, life: 30 });
+        this.hud?.toast('A Possibility Rift has opened nearby...', 3000);
+        this.audio?.play('ominous');
+      }
+    }
+
+    // Update existing rifts
+    for (let i = this.rifts.length - 1; i >= 0; i--) {
+      const r = this.rifts[i];
+      r.life -= dt;
+      
+      if (Math.random() < 0.2) {
+        this.particles.add(r.x + (Math.random()-0.5), r.y + (Math.random()-0.5), 
+          (Math.random()-0.5)*2, -1 - Math.random(), 
+          1.5, ['#ff00ff', '#00ffff', '#ffffff'][Math.floor(Math.random()*3)]);
+      }
+
+      const dist = Math.hypot(this.player.x - r.x, this.player.y - r.y);
+      if (dist < 1.5) {
+        this._enterPossibilityRift();
+        this.rifts.splice(i, 1);
+      } else if (r.life <= 0) {
+        this.rifts.splice(i, 1);
+      }
+    }
+  }
+
+  _enterPossibilityRift() {
+    this.audio?.play('portal_open');
+    this.particles.burst(this.player.x, this.player.y, '#ff00ff', 50);
+    
+    this._riftSavedState = {
+      world: this.world,
+      player: this.player,
+      eraId: this.eraId
+    };
+    
+    // Choose a random alternate possibility (UI styles and logic change)
+    const possibilities = ['stone', 'industrial', 'stack', 'cell'];
+    const randomEra = possibilities[Math.floor(Math.random() * possibilities.length)];
+    
+    const tempWorld = new World({ seed: Math.random() * 1e9, eraId: randomEra });
+    const tempPlayer = new Player();
+    tempPlayer.x = 0;
+    tempPlayer.y = tempWorld.heightAt(0) - 2;
+    
+    this.world = tempWorld;
+    this.player = tempPlayer;
+    this.eraId = randomEra;
+    this.hud.root.dataset.era = this.eraId; // instantly apply UI styles
+    this.audio?.setEra?.(this.eraId);
+    
+    this.riftActive = true;
+    this.riftTimer = 60; // 60 seconds in alternate reality
+    
+    this.hud?.bigToast(`🌌 <b>Possibility Rift Entered</b><br><small>Reality shifted: ${randomEra.toUpperCase()}. Stabilizing in 60s.</small>`, 4000);
+  }
+
+  _setupInventory() {
+    this.inventory = new Inventory();
+    this.inventory.onNewItem = (id) => {
+      // Only show lore in later stages (e.g., Bronze Age and beyond)
+      const earlyEras = ['stone', 'cell'];
+      if (earlyEras.includes(this.eraId)) return;
+      
+      const LORE_FRAGMENTS = {
+        'copper': "A conductive vein. The first step towards wiring the simulation.",
+        'tin': "Brittle alone, but foundational for the coming age.",
+        'bronze': "An alloy of ambition. The simulation grows sturdier.",
+        'iron': "Magnetic and cold. The industrial architecture demands more.",
+        'steel': "Purified strength. The sky is no longer the limit.",
+        'coal': "Stored energy from forgotten cycles.",
+        'matrix_shard': "A fragment of the underlying code. It shouldn't be here.",
+        'matrix_fragment': "The code is bleeding through the bedrock.",
+        'paradox_core': "Reality bends around this object. It is a violation of the rules.",
+        'wire': "The nervous system of the upcoming age.",
+        'gear': "Repetition. Automation. The cycle accelerates."
+      };
+      
+      if (LORE_FRAGMENTS[id]) {
+        this.hud?.showLoreFragment(`"${LORE_FRAGMENTS[id]}"`);
+      }
+    };
+  }
+
   _applyEraPlayerForm() {
     if (!this.player) return;
     if (this.eraId === 'cell') {
@@ -243,6 +362,8 @@ export class Game {
     this.raidStatus = null;  // HUD countdown banner state
     this.rallyBuff = 0;      // seconds of boosted guard damage after a mustered defense
     this._lastCellStage = null; // tracks First Cell evolution stage for celebrations
+    this.flyingItems = []; // visual queue for the 'pickup vacuum' effect
+    this.rifts = [];       // possibility rifts
     this.industry = new IndustryNetwork(); // spatial logistics analyzer (read-only)
     this.industryNet = null;
     this.power = new PowerGrid(); // energy network analyzer (read-only)
@@ -356,7 +477,46 @@ export class Game {
       onToggleMount: () => this._toggleMountCompanion(),
       onCompanionCargo: () => this._toggleCompanionCargo(),
       onPause: () => this._onPause(),
+      onType: (char) => this._handleTypingPuzzle(char),
     };
+  }
+
+  _handleTypingPuzzle(char) {
+    if (this.mode !== MODE.SURVIVAL) return;
+    
+    // Find the nearest glitch entity
+    let nearestGlitch = null;
+    let minDist = Infinity;
+    
+    for (const mob of this.mobs) {
+      if (mob.type === 'glitch_entity') {
+        const dist = Math.hypot(mob.x - this.player.x, mob.y - this.player.y);
+        if (dist < 10 && dist < minDist) {
+          minDist = dist;
+          nearestGlitch = mob;
+        }
+      }
+    }
+    
+    if (nearestGlitch) {
+      const targetChar = nearestGlitch.glitchCode[nearestGlitch.glitchProgress];
+      if (char === targetChar) {
+        nearestGlitch.glitchProgress++;
+        this.audio?.play('pickup'); // small blip sound
+        this.particles.burst(nearestGlitch.x, nearestGlitch.y, '#00ff00', 5);
+        
+        if (nearestGlitch.glitchProgress >= nearestGlitch.glitchCode.length) {
+          // Solved! Instantly kill the glitch entity
+          this._hitMob(nearestGlitch, 999); 
+        }
+      } else {
+        // Wrong key! Reset progress and damage player
+        nearestGlitch.glitchProgress = 0;
+        this.audio?.play('hurt');
+        this.particles.burst(nearestGlitch.x, nearestGlitch.y, '#ff0000', 10);
+        this._damagePlayer(5, 'a glitch anomaly');
+      }
+    }
   }
 
   _hudHandlers() {
@@ -381,6 +541,40 @@ export class Game {
         this.inventory.sortBackpack();
         this.audio?.play('ui');
         this.hud.renderInventory(this);
+      },
+      onQuickStack: () => {
+        if (!this.settlers?.home) {
+          this.hud.toast('No town center established yet.');
+          return;
+        }
+        const dist = Math.hypot(this.player.x - this.settlers.home.x, this.player.y - this.settlers.home.y);
+        if (dist > 30) {
+          this.hud.toast('Too far from town center.');
+          return;
+        }
+        
+        if (!this.settlers.stock) this.settlers.stock = {};
+        const stackables = ['wood', 'ore', 'food', 'wheat', 'steel', 'machine_part', 'gold_ore', 'copper_ore', 'coal', 'stone', 'fiber', 'leather'];
+        let stacked = 0;
+        
+        for (let i = 0; i < this.inventory.slots.length; i++) {
+          const s = this.inventory.slots[i];
+          // We stack it if it's a known raw resource, OR if the town already has some.
+          if (s && (stackables.includes(s.id) || this.settlers.stock[s.id] > 0)) {
+            this.settlers.stock[s.id] = (this.settlers.stock[s.id] || 0) + s.n;
+            stacked += s.n;
+            this.inventory.slots[i] = null;
+          }
+        }
+        
+        if (stacked > 0) {
+          this.audio?.play('ui');
+          this.hud.toast(`Stacked ${stacked} items into town stock!`);
+          this.inventory.sortBackpack();
+          this.hud.renderInventory(this);
+        } else {
+          this.hud.toast('No stackable items in inventory.');
+        }
       },
       onPause: () => this._onPause(),
       onResume: () => this._resume(),
@@ -491,7 +685,14 @@ export class Game {
       this.civ.onCraft();
       if (recipe.id === 'cook_food') this.civ.onCook();
       this.crafted.add(recipe.out.id);
+      this.hud.renderInventory(this);
       this.audio?.play('craft'); this.haptics?.buzz('craft');
+      
+      const flash = document.createElement('div');
+      flash.className = 'craft-flash';
+      document.body.appendChild(flash);
+      setTimeout(() => flash.remove(), 350);
+      
       this.hud.toast(`Crafted ${getItem(recipe.out.id)?.label || recipe.out.id}`);
       this.hud.renderCrafting(this);
     } else {
@@ -676,6 +877,8 @@ export class Game {
     this.player.health = 100;
     this.player.hunger = 60;
     this.player.alive = true;
+    this.graceTimer = 30;
+    this.eraPlayTime = 0;
     this.lastDamageCause = null;
     this.hud.toast('Revived at your spawn point', 2000);
   }
@@ -724,14 +927,20 @@ export class Game {
   };
 
   update(dt) {
+    this.eraPlayTime = (this.eraPlayTime || 0) + dt;
+    this.graceTimer = Math.max(0, (this.graceTimer || 0) - dt);
+
     const menus = this.invOpen || this.craftOpen;
     this.placeCooldown = Math.max(0, this.placeCooldown - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    if (this.player.hurtTime) {
+      this.player.hurtTime = Math.max(0, this.player.hurtTime - dt * 2);
+    }
 
     if (!menus) {
       const wasGround = this.player.onGround;
       this.input.state.modifiers = {
-        hungerDrain: this.powerups.multiplier('hungerDrain') * (this._mountedCompanion() ? 0.72 : 1),
+        hungerDrain: (this.graceTimer > 0 ? 0 : 1) * this.powerups.multiplier('hungerDrain') * (this._mountedCompanion() ? 0.72 : 1),
         cellStability: this.eraId === 'cell',
         moveSpeed: (this._onRoad() ? 1.22 : 1) * (this._mountedCompanion() ? 1.48 : 1),
       };
@@ -764,7 +973,10 @@ export class Game {
     this._updateRaidTelegraph(dt);
     this._updateRaiders(dt);
     this._updateAutomation(dt);
+    this._updateMegastructure(dt);
     this.powerups.update(dt);
+    this.glitches.update(dt);
+    this._updatePossibilityRifts(dt);
     this._trackAnimalFriendship(dt);
     this._ambientWeather(dt);
     this._updateMeteors(dt);
@@ -1185,7 +1397,7 @@ export class Game {
     this.player.form = 'cell';
     this.player.cellGrowth = 0.75;
     this.player.cellStage = 0;
-    this.inventory = new Inventory();
+    this._setupInventory();
     this.civ.cp = 0;
     this.cellStability = 28;
     this.audio?.play('unlock');
@@ -1330,6 +1542,40 @@ export class Game {
       distance: nearest ? nearest.distance : null,
       ready: this.objectives?.mandatoryDone?.() && this.civ.canAdvance(),
     };
+  }
+
+  _updateFlyingItems(dt) {
+    if (!this.flyingItems) return;
+    for (let i = this.flyingItems.length - 1; i >= 0; i--) {
+      const item = this.flyingItems[i];
+      item.life += dt;
+      // Gravity and initial pop
+      if (!item.magnetized) {
+        item.vy += 25 * dt; // gravity
+        item.x += item.vx * dt;
+        item.y += item.vy * dt;
+        if (item.life > 0.4) item.magnetized = true;
+      } else {
+        // Magnetize towards player
+        const dx = this.player.x + 0.5 - item.x;
+        const dy = this.player.y + 0.5 - item.y;
+        const dist = Math.hypot(dx, dy);
+        
+        // accelerate towards player
+        item.vx = (dx / dist) * 12;
+        item.vy = (dy / dist) * 12;
+        
+        item.x += item.vx * dt;
+        item.y += item.vy * dt;
+        
+        if (dist < 0.6) {
+          this.inventory.add(item.id, item.n);
+          // Only play pickup sound sometimes so it's not deafening
+          if (Math.random() < 0.3) this.audio?.play('pickup');
+          this.flyingItems.splice(i, 1);
+        }
+      }
+    }
   }
 
   /** Map stability (0..100) to an evolution stage (0..4). */
@@ -1558,6 +1804,16 @@ export class Game {
 
     // Blueprint selection tool logic.
     if (sel?.id === 'blueprint_tool') {
+      const placeIntent = m.button === 2 || this.buildMode;
+      
+      if (placeIntent && this.blueprints?.length > 0) {
+        if (m.down && this.placeCooldown <= 0) {
+          this._placeBlueprintPlan(tileX, tileY);
+          this.placeCooldown = 0.5;
+        }
+        return;
+      }
+
       this.hover = { x: tileX, y: tileY, valid: true, mode: 'select', progress: 0 };
       this.ghost = null;
       if (!m.down) {
@@ -1638,7 +1894,10 @@ export class Game {
         (Math.random() - 0.5) * 2, -Math.random() * 2,
         { color: block.colors.base, life: 0.3, size: 0.08 });
     }
-    if (Math.random() < 0.25) this.audio?.play('mine');
+    if (Math.random() < 0.25) { 
+      this.audio?.play('mine'); 
+      this.haptics?.buzz('mine'); 
+    }
 
     if (this.mode === MODE.CREATIVE || this.mineProgress >= block.hardness) {
       this._breakBlock(tileX, tileY, block);
@@ -1669,15 +1928,20 @@ export class Game {
 
   _breakBlock(x, y, block) {
     this.world.set(x, y, AIR);
-    if (block.colors) this.particles.burst(x + 0.5, y + 0.5, block.colors.base, 10);
+    this.camera.addShake(0.1); // subtle shake for block break
+    if (block.colors) {
+      this.particles.burst(x + 0.5, y + 0.5, block.colors.base, 10);
+      // Extra physics debris for satisfying breaks
+      if (this.particles.debris) this.particles.debris(x + 0.5, y + 0.5, block.colors.base, 3);
+    }
     this.audio?.play('break'); this.haptics?.buzz('break');
     this._discoverClue(block);
     const drops = dropsOf(block.id);
     if (this.mode === MODE.SURVIVAL) {
-      for (const drop of drops) this.inventory.add(drop, 1);
+      for (const drop of drops) this.dropItem(drop, 1, x + 0.5, y + 0.5);
       // Branch identity: Flora's lush foliage yields extra fiber.
       const fb = this.eraMods?.fiberBonus || 0;
-      if (fb && block.name === 'leaves' && Math.random() < fb) this.inventory.add('fiber', 1);
+      if (fb && block.name === 'leaves' && Math.random() < fb) this.dropItem('fiber', 1, x + 0.5, y + 0.5);
     }
     if (block.treasure && this.mode === MODE.SURVIVAL) this._openTreasure(x, y);
     this.civ.onMine(block.name, y);
@@ -1733,6 +1997,44 @@ export class Game {
         }
       }
     });
+  }
+
+  _placeBlueprintPlan(cx, cy) {
+    if (!this.blueprints || this.blueprints.length === 0) return;
+    const idx = this.activeBlueprintIndex || 0;
+    const bp = this.blueprints[idx];
+    if (!bp) return;
+
+    const hw = Math.floor(bp.w / 2);
+    const startX = cx - hw;
+    const startY = cy - bp.h + 1;
+
+    let planned = 0;
+    for (let by = 0; by < bp.h; by++) {
+      for (let bx = 0; bx < bp.w; bx++) {
+        const idx1d = by * bp.w + bx;
+        const id = bp.blocks[idx1d];
+        if (id !== 0 && id !== 255) { // 255 could be AIR representation in some encodings, but 0 is AIR here.
+          const x = startX + bx;
+          const y = startY + by;
+          // Add to settler plans
+          if (this.world.inBounds(x, y) && this.world.get(x, y) === 0) { // AIR is 0
+             // Push an object with the required block ID and target coordinates.
+             this.settlers.blueprintPlans.push({ x, y, id, kind: 'blueprint_site' });
+             planned++;
+             
+             // Place a visible marker (build site) so the player knows it's planned.
+             // 43 is the build_site block id.
+             this.world.set(x, y, 43); 
+          }
+        }
+      }
+    }
+
+    if (planned > 0) {
+      this.hud?.toast(`Blueprint ordered: ${bp.name}. Settlers are on it!`);
+      this.audio?.play('place');
+    }
   }
 
   fillGhostBlock(x, y) {
@@ -2187,7 +2489,7 @@ export class Game {
       this.audio?.play('unlock');
       this.particles.fountain(this.player.x, this.player.y - 1, ['#f4d24a', '#fff0a8', '#6fc04e', '#fff'], 26);
       this.haptics?.buzz('unlock');
-      this.hud?.bigToast?.(`🏆 <b>${a.name}</b><br><small>${a.desc}</small>`, 2800);
+      this.hud?.bigToast?.(`🏆 <b>${a.name}</b><br><small>${a.desc}</small>`, 4000, 'achievement-toast');
     }
   }
 
@@ -2463,10 +2765,10 @@ export class Game {
     this.floaters.add(x, y, text, opts);
   }
 
-  _hitMob(mob) {
+  _hitMob(mob, overrideDamage = null) {
     const weapon = this.inventory.selectedItem();
     const weaponDef = weapon ? getItem(weapon.id) : null;
-    const damage = weaponDef?.kind === 'weapon' ? weaponDef.damage : 4;
+    const damage = overrideDamage !== null ? overrideDamage : (weaponDef?.kind === 'weapon' ? weaponDef.damage : 4);
     const dead = mob.hurt(damage);
     this.audio?.play('hurt');
     this.particles.burst(mob.x, mob.y - mob.h / 2, mob.hostile ? '#ff7b6b' : '#cf5d6a', 8);
@@ -2556,8 +2858,17 @@ export class Game {
 
     // Decide passive vs hostile. Hostiles come out at night (or any time in
     // eras flagged hostileDay), and only in Survival.
-    const wantHostile = this.mode === MODE.SURVIVAL && theme.hostile.length &&
+    let wantHostile = this.mode === MODE.SURVIVAL && theme.hostile.length &&
       (!isDay || theme.hostileDay) && Math.random() < (theme.hostileChance ?? 0.6);
+
+    // P1: Delay first predator spawn to 60s or until first nutrient collected
+    if (wantHostile && this.eraId === 'cell') {
+      const hasNutrient = (this.inventory?.count('nutrient_blob') || 0) > 0 || (this.prelife?.nutrients || 0) > 0;
+      if (this.eraPlayTime < 60 && !hasNutrient) {
+        wantHostile = false; // Override to passive if too early
+      }
+    }
+
     const table = wantHostile ? theme.hostile : theme.passive;
     if (!table || !table.length) return;
     const type = weightedPick(table);
@@ -2856,6 +3167,87 @@ export class Game {
       this.hud?.toast('🐪 Caravan returned with a trade bead', 2200);
     }
   }
+  /**
+   * Triggers the final endgame event when the Reality Engine Core is interacted with.
+   * Checks for a valid 5x5 casing layout and sufficient power grid before firing.
+   */
+  startMegastructureSequence(x, y) {
+    if (this.megastructureActive) {
+      this.hud?.toast('Megastructure is already charging...', 2000);
+      return;
+    }
+    
+    // Check if there are casing blocks around it (simple 3x3 for now to be forgiving)
+    let casingCount = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const bid = this.world.get(x + dx, y + dy);
+        if (bid === 67) casingCount++; // 67 is reality_engine_casing
+      }
+    }
+    
+    if (casingCount < 5) {
+      this.hud?.toast('Engine requires surrounding Reality Casing blocks to contain the energy.', 3000);
+      return;
+    }
+
+    if (!this.powerNet || (this.powerNet.generators || 0) < 10) {
+      this.hud?.toast('Insufficient power! The Reality Engine requires at least 10 Generators active.', 3500);
+      return;
+    }
+
+    // Initiate
+    this.megastructureActive = true;
+    this.megastructureTimer = 300; // 5 minutes to hold out
+    this.audio?.play('horn');
+    this.audio?.play('level_up');
+    
+    // Screen visual changes
+    if (this.audio) this.audio.dangerLevel = 1.0;
+    this.particles.burst(x + 0.5, y + 0.5, '#00ffff', 50);
+    this.particles.fountain(x + 0.5, y + 0.5, ['#ff00ff', '#00ffff', '#ffffff'], 100);
+    
+    this.hud?.bigToast('<span style="color:#00ffff;font-size:1.5em;text-transform:uppercase;">Simulation Purge Initiated</span><br><small>Defend the Reality Engine for 5 minutes. Do not let them breach it.</small>', 8000);
+  }
+
+  _updateMegastructure(dt) {
+    if (!this.megastructureActive) return;
+    this.megastructureTimer -= dt;
+    
+    if (this.megastructureTimer <= 0) {
+      // WIN CONDITION!
+      this.megastructureActive = false;
+      this.hud?.bigToast('<span style="color:#00ff00;font-size:2em;text-transform:uppercase;">SIMULATION ESCAPED</span><br><br><small>You have transcended the Stack. You are free.</small>', 15000);
+      this.particles.fountain(this.player.x, this.player.y, ['#ffffff', '#00ff00'], 300);
+      this.audio?.play('unlock');
+      
+      // Stop spawning enemies
+      this.raidStatus = null;
+      this.pendingRaid = null;
+      
+      // Optional: Set a flag so UI knows the game is "beaten" but can continue.
+      this.simulationEscaped = true;
+      return;
+    }
+
+    // HUD Update
+    if (Math.floor(this.megastructureTimer) % 10 === 0) {
+      this.hud?.toast(`⏳ Engine Charging: ${Math.floor(this.megastructureTimer)}s remaining. Hold the line.`, 1500);
+    }
+    
+    // Spawn overwhelming enemies constantly
+    this._megaSpawnTimer = (this._megaSpawnTimer || 0) + dt;
+    if (this._megaSpawnTimer > 3) {
+      this._megaSpawnTimer = 0;
+      // Force spawn anomalies and raiders every 3 seconds
+      const sx = this.player.x + (Math.random() < 0.5 ? -25 : 25);
+      const sy = this.world.getSurface(Math.floor(sx)) - 1;
+      if (sy > 0) {
+        this.mobs.push(this.mobFactory(sx, sy, Math.random() > 0.5 ? 'glitch_entity' : 'marauder'));
+      }
+    }
+  }
 
   /**
    * Industrial automation as a real supply chain:
@@ -2903,7 +3295,8 @@ export class Game {
       this._autoMineTimer = (this._autoMineTimer || 0) + dt;
       if (this._autoMineTimer >= 10) {
         this._autoMineTimer = 0;
-        const produced = Math.max(1, miners);
+        const vaultMult = this.industryNet?.vaultMultiplier || 1.0;
+        const produced = Math.floor(Math.max(1, miners) * vaultMult);
         stock.ore = (stock.ore || 0) + produced;
         this.civ.pollution = Math.max(0, (this.civ.pollution || 0) + 0.15 * miners - 0.12 * windmills);
         this.civ.addCP(1.5 * miners);
@@ -2992,6 +3385,8 @@ export class Game {
     if (/raptor|rex|boar|wolf/.test(cause)) amount *= this.powerups.multiplier('predatorDamage');
     this.player.health = Math.max(0, this.player.health - amount);
     this.player.vy = -7; // knockback pop
+    this.player.hurtTime = 1.0; // trigger damage vignette
+    this.camera.addShake(0.8); // heavier screen shake on damage
     this.lastDamageCause = cause;
     this.audio?.play('hurt');
     this.particles.burst(this.player.x, this.player.y - this.player.h / 2, '#ff5b5b', 8);
@@ -3018,6 +3413,7 @@ export class Game {
       settlers: this.settlers?.settlers || [],
       particles: this.particles,
       floaters: this.floaters,
+      flyingItems: this.flyingItems,
       goal: (this.invOpen || this.craftOpen || this.journalOpen || this.marketOpen || this.mapOpen || this.paused) ? null : this.goalTarget,
       reduceMotion: this.reduceMotion,
       alternate: isAlternate(this.realityPath, this.eraId), // alt-timeline scene tint
@@ -3030,6 +3426,7 @@ export class Game {
       ghost: this.ghost,
       selectionStart: this.selectionStart,
       selectionEnd: this.selectionEnd,
+      blueprintProject: (this.inventory.selectedItem()?.id === 'blueprint_tool' && !this.selectionStart && this.blueprints?.length > 0) ? this.blueprints[this.activeBlueprintIndex || 0] : null,
       dt,
     });
   }

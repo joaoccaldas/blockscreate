@@ -22,15 +22,41 @@ export class Camera {
   get tilesY() { return this.canvas.height / this.tile; }
 
   follow(target, dt) {
-    const lerp = Math.min(1, dt * 8);
-    this.x += (target.x - this.x) * lerp;
-    this.y += (target.y - this.y - this.tilesY * 0.08) * lerp;
+    // Smooth follow with lookahead
+    const lookAheadX = (target.vx || 0) * 0.8;
+    const targetX = target.x + lookAheadX;
+    const targetY = target.y - this.tilesY * 0.08;
+    
+    // Spring physics
+    const lerpX = Math.min(1, dt * 6);
+    const lerpY = Math.min(1, dt * 10);
+    
+    this.x += (targetX - this.x) * lerpX;
+    this.y += (targetY - this.y) * lerpY;
+    
+    // Apply shake
+    if (this.shakeIntensity > 0) {
+      this.shakeOffsetX = (Math.random() - 0.5) * this.shakeIntensity;
+      this.shakeOffsetY = (Math.random() - 0.5) * this.shakeIntensity;
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 25);
+    } else {
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+    }
+    
     this.clamp();
+  }
+
+  addShake(amount) {
+    this.shakeIntensity = Math.min(3, (this.shakeIntensity || 0) + amount);
   }
 
   snap(target) {
     this.x = target.x;
     this.y = target.y - this.tilesY * 0.08;
+    this.shakeIntensity = 0;
+    this.shakeOffsetX = 0;
+    this.shakeOffsetY = 0;
     this.clamp();
   }
 
@@ -48,8 +74,8 @@ export class Camera {
 
   /** World tile coords -> screen pixel coords (top-left of the tile). */
   worldToScreen(tx, ty) {
-    const sx = (tx - this.x) * this.tile + this.canvas.width / 2;
-    const sy = (ty - this.y) * this.tile + this.canvas.height / 2;
+    const sx = (tx - this.x) * this.tile + this.canvas.width / 2 + (this.shakeOffsetX || 0) * this.tile;
+    const sy = (ty - this.y) * this.tile + this.canvas.height / 2 + (this.shakeOffsetY || 0) * this.tile;
     return { sx, sy };
   }
 

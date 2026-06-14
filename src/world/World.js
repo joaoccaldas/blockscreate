@@ -404,6 +404,17 @@ export class World {
     for (let y = 0; y < this.height; y++) {
       if (isSolid(this.grid[this.idx(x, y)])) {
         this.spawn = { x, y: y - 1 };
+        
+        // Ensure the player has nearby nutrients in the Cell era (P0 feedback fix)
+        if (this.eraId === 'cell') {
+          const spawnY = this.spawn.y - 2; // spawn a bit higher in open water
+          this.spawn.y = spawnY;
+          // Scatter 4 nutrients around the player
+          this.set(x - 2, spawnY, blockIds().nutrient);
+          this.set(x + 2, spawnY + 1, blockIds().nutrient);
+          this.set(x - 1, spawnY - 2, blockIds().nutrient);
+          this.set(x + 1, spawnY - 1, blockIds().nutrient);
+        }
         return;
       }
     }

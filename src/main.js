@@ -17,10 +17,12 @@ import { Audio } from './systems/Audio.js';
 import { LandingScene } from './ui/LandingScene.js';
 import { Game } from './Game.js';
 import { MatrixTerminal } from './ui/MatrixTerminal.js';
+import { ArchitectDesk } from './ui/ArchitectDesk.js';
 
 const screens = {};
 let game = null;
 let matrixTerminal = null;
+let architectDesk = null;
 let landingScene = null;
 let chosenMode = MODE.SURVIVAL;
 let introStep = 0;
@@ -104,6 +106,8 @@ function startGame({ eraId, mode, save, reality, daily, thread }) {
   });
   matrixTerminal = new MatrixTerminal(game);
   game.matrixTerminal = matrixTerminal;
+  architectDesk = new ArchitectDesk(game);
+  game.architectDesk = architectDesk;
   if (save) game.loadSave(save);
   else if (reality) {
     // Land the player in a fixed world (a friend's link, or the daily).
@@ -166,7 +170,7 @@ function advanceJourneyIntro() {
     showThreadSelection((selected) => {
       settings.set('seenPrelife', false);
       settings.set('seenTutorial', '');
-      startGame({ eraId: 'cell', mode: MODE.SURVIVAL, thread: selected });
+      startGame({ eraId: selected.era || 'cell', mode: MODE.SURVIVAL, thread: selected.thread || selected });
     });
   }
 }
@@ -456,24 +460,58 @@ function wire() {
 
   const click = (id, fn) => { const e = document.getElementById(id); if (e) e.onclick = () => { audio.resume(); audio.play('ui'); fn(); }; };
 
-  const salvadorCard = document.getElementById('threadSalvador');
-  const stockholmCard = document.getElementById('threadStockholm');
-  const selectThread = (id) => {
-    selectedThread = id;
-    salvadorCard?.classList.toggle('active', id === 'salvador');
-    stockholmCard?.classList.toggle('active', id === 'stockholm');
+  const initMagneticButtons = () => {
+    document.querySelectorAll('.magnetic-btn, .btn, .glass-btn').forEach(btn => {
+      btn.addEventListener('mouseenter', () => {
+        audio.resume();
+        audio.play('hover');
+      });
+      if (btn.classList.contains('magnetic-btn')) {
+        btn.addEventListener('mousemove', e => {
+          const rect = btn.getBoundingClientRect();
+          const x = e.clientX - rect.left - rect.width / 2;
+          const y = e.clientY - rect.top - rect.height / 2;
+          btn.style.transform = `translate(${x * 0.2}px, ${y * 0.2}px)`;
+        });
+        btn.addEventListener('mouseleave', () => {
+          btn.style.transform = '';
+        });
+      }
+    });
   };
-  if (salvadorCard) salvadorCard.onclick = () => { audio.play('ui'); selectThread('salvador'); };
-  if (stockholmCard) stockholmCard.onclick = () => { audio.play('ui'); selectThread('stockholm'); };
+  initMagneticButtons();
 
-  click('threadStartBtn', () => {
+  const origins = ['originCell', 'originStone', 'originIndustry', 'originMatrix'];
+  let selectedEra = 'cell';
+  let selectedThreadName = 'salvador';
+
+  const selectOrigin = (id) => {
+    origins.forEach(optId => {
+      const el = document.getElementById(optId);
+      if (el) {
+        if (optId === id) {
+          el.classList.add('active');
+          selectedEra = el.getAttribute('data-era');
+          selectedThreadName = el.getAttribute('data-thread');
+        } else {
+          el.classList.remove('active');
+        }
+      }
+    });
+  };
+
+  origins.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.onclick = () => { audio.play('ui'); selectOrigin(id); };
+  });
+
+  click('threadConfirm', () => {
     const fn = onThreadSelected;
     onThreadSelected = null;
-    fn?.(selectedThread);
-  });
-  click('threadBackBtn', () => {
     globeRunning = false;
-    show('intro');
+    // We pass both the thread and the era back, or update global state
+    // But since `onThreadSelected` only took thread before, let's just use it
+    fn?.({ thread: selectedThreadName, era: selectedEra });
   });
 
   // A shared reality link (?r=CODE) turns Play into a one-tap jump into that

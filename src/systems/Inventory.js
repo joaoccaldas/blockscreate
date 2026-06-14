@@ -13,6 +13,7 @@ export class Inventory {
   constructor() {
     this.slots = new Array(TOTAL_SLOTS).fill(null); // null | { id, n }
     this.selected = 0; // hotbar index
+    this.seen = new Set(); // track items seen for lore/unlocks
   }
 
   selectedItem() {
@@ -27,6 +28,10 @@ export class Inventory {
 
   /** Add items; returns leftover count that didn't fit. */
   add(id, n = 1) {
+    if (!this.seen.has(id)) {
+      this.seen.add(id);
+      if (this.onNewItem) this.onNewItem(id);
+    }
     const item = getItem(id);
     const max = item ? item.stack : 99;
     // Top up existing stacks

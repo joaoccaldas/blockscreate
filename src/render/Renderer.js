@@ -86,10 +86,14 @@ export class Renderer {
     const y0 = Math.floor(camera.y - camera.tilesY / 2) - 1;
     const y1 = Math.ceil(camera.y + camera.tilesY / 2) + 1;
 
+    const lights = [];
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const id = world.get(tx, ty);
         if (id === AIR) continue;
+        if (id === 'torch') lights.push({ x: tx + 0.5, y: ty + 0.5, r: 6, color: 'rgba(255, 200, 100, 0.6)' });
+        if (id === 'campfire') lights.push({ x: tx + 0.5, y: ty + 0.5, r: 10, color: 'rgba(255, 140, 40, 0.7)' });
+        if (id === 'magma') lights.push({ x: tx + 0.5, y: ty + 0.5, r: 4, color: 'rgba(255, 50, 0, 0.5)' });
         this.drawBlock(camera, world, tx, ty, id, T, world.eraId);
       }
     }
@@ -100,6 +104,7 @@ export class Renderer {
     this.drawMobs(camera, mobs, T);
     this.drawPlayer(camera, player, T);
     if (particles) this.drawParticles(camera, particles, T);
+    if (scene.flyingItems) this.drawFlyingItems(camera, scene.flyingItems, T);
     if (scene.floaters) this.drawFloaters(camera, scene.floaters, T);
     if (scene.goal) this.drawGoalBeacon(camera, scene.goal, player, W, H, T, scene.reduceMotion);
 
@@ -107,9 +112,11 @@ export class Renderer {
     if (hover && hover.valid) this.drawHover(camera, hover, T);
     if (scene.selectionStart && scene.selectionEnd) {
       this.drawSelection(camera, scene.selectionStart, scene.selectionEnd, T);
+    } else if (scene.blueprintProject && hover && hover.valid) {
+      this.drawBlueprintHologram(camera, scene.blueprintProject, hover, T, world);
     }
 
-    this.applyDayNight(dayFactor, W, H);
+    this.applyDayNight(dayFactor, W, H, camera, lights, T);
 
     // Era signature color wash, on top of everything.
     if (tint) {
@@ -123,6 +130,16 @@ export class Renderer {
       const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
       g.addColorStop(0, 'rgba(120, 70, 200, 0)');
       g.addColorStop(1, 'rgba(120, 70, 200, 0.22)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Damage Vignette (blood/impact border)
+    if (player && player.hurtTime > 0) {
+      const intensity = Math.min(1, player.hurtTime);
+      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.8);
+      g.addColorStop(0, 'rgba(255, 0, 0, 0)');
+      g.addColorStop(1, `rgba(255, 0, 0, ${intensity * 0.6})`);
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
     }
@@ -187,6 +204,7 @@ export class Renderer {
     }
 
     // Far parallax hills.
+    ctx.filter = 'blur(3px)'; // Depth of Field effect
     const off = -(camera.x * camera.tile * 0.25) % 240;
     ctx.fillStyle = shade(era.ground, dayFactor * 0.5 + 0.2);
     for (let i = -1; i < W / 240 + 2; i++) {
@@ -196,6 +214,7 @@ export class Renderer {
       ctx.quadraticCurveTo(bx + 120, H * 0.6, bx + 240, H);
       ctx.fill();
     }
+    ctx.filter = 'none';
   }
 
   cloud(x, y, r) {
@@ -318,8 +337,21 @@ export class Renderer {
     const bevel = Math.max(2, T * 0.16);
     const tint = (eraId && !NO_TINT.has(b.name)) ? ERA_TERRAIN_TINT[eraId] : null;
 
-    if (this.drawBlockTexture(b, sx, sy, T, dk, tint)) {
-      if (b.light) this.drawLightGlow(sx, sy, T);
+    let dSx = sx, dSy = sy, dT = T;
+    let pulsing = false;
+    // P2: Make collectibles pulse/glow distinctly
+    if (b.name === 'nutrient_blob' || b.name === 'mineral_vent') {
+      pulsing = true;
+      const pulse = Math.sin(this.t * 4 + tx + ty * 2) * 0.18;
+      dT = T * (1 + pulse);
+      dSx = sx - (dT - T) / 2;
+      dSy = sy - (dT - T) / 2;
+      ctx.globalAlpha = 0.85 + pulse;
+    }
+
+    if (this.drawBlockTexture(b, dSx, dSy, dT, dk, tint)) {
+      if (b.light) this.drawLightGlow(dSx, dSy, dT);
+      if (pulsing) ctx.globalAlpha = 1.0;
       return;
     }
 
@@ -330,34 +362,58 @@ export class Renderer {
     const side = tc(hexToArr(b.colors.side));
 
     if (b.liquid) {
-      const wob = Math.sin(this.t * 2 + tx * 0.6) * T * 0.04;
+      const wob = Math.sin(this.t * 2 + tx * 0.6) * dT * 0.04;
       ctx.fillStyle = withAlpha(shadeArr(base, dk), 0.78);
-      ctx.fillRect(sx, sy + T * 0.15 + wob, T + 1, T * 0.85);
+      ctx.fillRect(dSx, dSy + dT * 0.15 + wob, dT + 1, dT * 0.85);
       return;
     }
 
     ctx.fillStyle = shadeArr(base, dk);
-    ctx.fillRect(sx, sy, T + 1, T + 1);
+    ctx.fillRect(dSx, dSy, dT + 1, dT + 1);
 
     ctx.fillStyle = shadeArr(top, dk);
-    ctx.fillRect(sx, sy, T + 1, Math.max(2, T * 0.18));
+    ctx.fillRect(dSx, dSy, dT + 1, Math.max(2, dT * 0.18));
 
     ctx.fillStyle = shadeArr(side, dk * 0.82);
-    ctx.fillRect(sx + T - bevel, sy, bevel, T + 1);
-    ctx.fillRect(sx, sy + T - bevel, T + 1, bevel);
+    ctx.fillRect(dSx + dT - bevel, dSy, bevel, dT + 1);
+    ctx.fillRect(dSx, dSy + dT - bevel, dT + 1, bevel);
 
     if (b.fleck) {
       ctx.fillStyle = b.fleck;
       const r = hash2(tx, ty);
-      const fsz = Math.max(2, T * 0.1);
+      const fsz = Math.max(2, dT * 0.1);
+      const shape = b.fleckShape || 'square';
       for (let k = 0; k < 4; k++) {
-        const fx = sx + ((r * (k + 3)) % 1) * (T - fsz) ;
-        const fy = sy + ((r * (k + 7)) % 1) * (T - fsz);
-        ctx.fillRect(fx, fy, fsz, fsz);
+        const fx = dSx + ((r * (k + 3)) % 1) * (dT - fsz) ;
+        const fy = dSy + ((r * (k + 7)) % 1) * (dT - fsz);
+        if (shape === 'square') {
+          ctx.fillRect(fx, fy, fsz, fsz);
+        } else if (shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(fx + fsz/2, fy + fsz/2, fsz/2, 0, Math.PI*2);
+          ctx.fill();
+        } else if (shape === 'plus') {
+          ctx.fillRect(fx + fsz*0.3, fy, fsz*0.4, fsz);
+          ctx.fillRect(fx, fy + fsz*0.3, fsz, fsz*0.4);
+        } else if (shape === 'diamond') {
+          ctx.beginPath();
+          ctx.moveTo(fx + fsz/2, fy);
+          ctx.lineTo(fx + fsz, fy + fsz/2);
+          ctx.lineTo(fx + fsz/2, fy + fsz);
+          ctx.lineTo(fx, fy + fsz/2);
+          ctx.fill();
+        } else if (shape === 'star') {
+          // simple horizontal/vertical lines that cross
+          ctx.fillRect(fx + fsz*0.4, fy, fsz*0.2, fsz);
+          ctx.fillRect(fx, fy + fsz*0.4, fsz, fsz*0.2);
+          // And small diagonal pixel
+          ctx.fillRect(fx + fsz*0.4, fy + fsz*0.4, fsz*0.2, fsz*0.2);
+        }
       }
     }
 
-    if (b.light) this.drawLightGlow(sx, sy, T);
+    if (b.light) this.drawLightGlow(dSx, dSy, dT);
+    if (pulsing) ctx.globalAlpha = 1.0;
   }
 
   drawBlockTexture(block, sx, sy, T, darkness, tint = null) {
@@ -860,7 +916,31 @@ export class Renderer {
         ctx.fillStyle = '#f4d24a';
         ctx.fillRect(sx - 2, sy - h - 8, 4, 4);
       }
-
+      
+      // Render typing puzzle for glitch_entities
+      if (m.def.isGlitch && m.glitchCode) {
+        ctx.font = 'bold 16px "Courier New", monospace';
+        ctx.textAlign = 'center';
+        
+        // Background box
+        const textWidth = ctx.measureText(m.glitchCode).width;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(sx - textWidth/2 - 4, sy - h - 24, textWidth + 8, 20);
+        
+        // Typed characters (green)
+        const typed = m.glitchCode.substring(0, m.glitchProgress);
+        const remaining = m.glitchCode.substring(m.glitchProgress);
+        
+        ctx.fillStyle = '#00ff00'; // Matrix green
+        ctx.fillText(typed, sx - textWidth/2 + ctx.measureText(typed).width/2, sy - h - 10);
+        
+        // Remaining characters (white/glitched)
+        ctx.fillStyle = '#ffffff';
+        // Give the remaining text a little shake
+        const ox = (Math.random() - 0.5) * 2;
+        const oy = (Math.random() - 0.5) * 2;
+        ctx.fillText(remaining, sx - textWidth/2 + ctx.measureText(typed).width + ctx.measureText(remaining).width/2 + ox, sy - h - 10 + oy);
+      }
       // Hit flash overlay (drawn unflipped).
       if (m.hitFlash > 0) {
         ctx.globalAlpha = Math.min(0.6, m.hitFlash * 3);
@@ -901,9 +981,43 @@ export class Renderer {
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
       ctx.fillStyle = p.color;
       const s = p.size * T;
-      ctx.fillRect(sx - s / 2, sy - s / 2, s, s);
+      
+      if (p.isDebris) {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(p.life * 10); // spin
+        ctx.fillRect(-s / 2, -s / 2, s, s);
+        // tiny highlight for 3D feel
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.fillRect(-s / 2, -s / 2, s, s * 0.2);
+        ctx.restore();
+      } else {
+        ctx.fillRect(sx - s / 2, sy - s / 2, s, s);
+      }
     }
     ctx.globalAlpha = 1;
+  }
+
+  drawFlyingItems(camera, items, T) {
+    const ctx = this.ctx;
+    for (const item of items) {
+      const { sx, sy } = camera.worldToScreen(item.x, item.y);
+      const s = 0.25 * T;
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + s, s*1.2, s*0.6, 0, 0, Math.PI*2);
+      ctx.fill();
+      
+      // Item core (simple white glowing orb or generic item box)
+      ctx.fillStyle = '#fff';
+      ctx.shadowColor = '#fff';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(sx, sy - (Math.abs(Math.sin(this.t * 8)) * s), s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
   }
 
   drawFloaters(camera, floaters, T) {
@@ -1047,26 +1161,122 @@ export class Renderer {
     const minY = Math.min(start.y, end.y);
     const maxY = Math.max(start.y, end.y);
 
-    const { sx: x1, sy: y1 } = camera.worldToScreen(minX, minY);
-    const w = (maxX - minX + 1) * T;
-    const h = (maxY - minY + 1) * T;
+    const x0 = Math.min(start.x, end.x);
+    const x1 = Math.max(start.x, end.x);
+    const y0 = Math.min(start.y, end.y);
+    const y1 = Math.max(start.y, end.y);
     
-    const ctx = this.ctx;
-    ctx.strokeStyle = 'rgba(0, 255, 255, 0.9)';
+    const { ctx } = this;
+    const px = Math.floor((x0 - camera.x) * T);
+    const py = Math.floor((y0 - camera.y) * T);
+    const pw = Math.floor((x1 - x0 + 1) * T);
+    const ph = Math.floor((y1 - y0 + 1) * T);
+    
     ctx.lineWidth = 2;
-    ctx.setLineDash([5, 5]);
-    ctx.strokeRect(x1, y1, w, h);
+    ctx.strokeStyle = '#00ffff';
+    ctx.setLineDash([6, 6]);
+    ctx.lineDashOffset = -this.t * 20;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.fillStyle = 'rgba(0, 255, 255, 0.1)';
+    ctx.fillRect(px, py, pw, ph);
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(0, 255, 255, 0.2)';
-    ctx.fillRect(x1, y1, w, h);
   }
 
-  applyDayNight(dayFactor, W, H) {
+  drawBlueprintHologram(camera, bp, hover, T, world) {
+    const { ctx } = this;
+    const originX = hover.x;
+    const originY = hover.y;
+    
+    ctx.save();
+    ctx.globalAlpha = 0.6 + 0.15 * Math.sin(this.t * 4);
+    // Draw the blueprint blocks relative to hover origin
+    for (let by = 0; by < bp.h; by++) {
+      for (let bx = 0; bx < bp.w; bx++) {
+        const id = bp.blocks[by * bp.w + bx];
+        if (id === 0) continue;
+        
+        const worldX = originX + bx;
+        const worldY = originY + by;
+        const px = Math.floor((worldX - camera.x) * T);
+        const py = Math.floor((worldY - camera.y) * T);
+        
+        // Hologram styling (neon blue glow)
+        ctx.fillStyle = 'rgba(0, 255, 255, 0.3)';
+        ctx.fillRect(px, py, T, T);
+        
+        ctx.strokeStyle = '#00ffff';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px, py, T, T);
+      }
+    }
+    ctx.restore();
+  }
+
+  applyDayNight(dayFactor, W, H, camera, lights, T) {
     const ctx = this.ctx;
-    const darkness = (1 - dayFactor) * 0.55;
-    if (darkness <= 0.01) return;
-    ctx.fillStyle = `rgba(6,10,30,${darkness})`;
-    ctx.fillRect(0, 0, W, H);
+    const darkness = (1 - dayFactor) * 0.75; // a bit darker at night
+    
+    if (darkness > 0.01) {
+      // Time of Day Color Grading
+      // Sunset (dayFactor ~0.4) is warm/orange, Midnight (dayFactor ~0) is deep blue
+      let tint = `rgba(6,10,30,${darkness})`; // deep blue default night
+      if (dayFactor > 0.25 && dayFactor < 0.6) {
+        // Sunset/Sunrise
+        const sunsetFactor = 1 - Math.abs(dayFactor - 0.4) * 2.5;
+        tint = `rgba(40,15,5,${darkness * Math.max(0, sunsetFactor)})`;
+      }
+      
+      // We will draw the darkness overlay on an offscreen canvas to cut out lights
+      if (!this.lightCanvas) {
+        this.lightCanvas = document.createElement('canvas');
+        this.lightCtx = this.lightCanvas.getContext('2d');
+      }
+      if (this.lightCanvas.width !== W || this.lightCanvas.height !== H) {
+        this.lightCanvas.width = W;
+        this.lightCanvas.height = H;
+      }
+      
+      const lCtx = this.lightCtx;
+      lCtx.clearRect(0, 0, W, H);
+      lCtx.fillStyle = tint;
+      lCtx.fillRect(0, 0, W, H);
+      
+      // Punch holes for dynamic lights
+      lCtx.globalCompositeOperation = 'destination-out';
+      for (const light of lights) {
+        const { sx, sy } = camera.worldToScreen(light.x, light.y);
+        const radius = light.r * T * (0.95 + 0.05 * Math.sin(this.t * 8 + light.x)); // flicker
+        const grad = lCtx.createRadialGradient(sx, sy, 0, sx, sy, radius);
+        grad.addColorStop(0, 'rgba(255,255,255,1)');
+        grad.addColorStop(0.5, 'rgba(255,255,255,0.6)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        
+        lCtx.fillStyle = grad;
+        lCtx.beginPath();
+        lCtx.arc(sx, sy, radius, 0, Math.PI * 2);
+        lCtx.fill();
+      }
+      lCtx.globalCompositeOperation = 'source-over';
+      
+      // Draw the lighting overlay to the main canvas
+      ctx.drawImage(this.lightCanvas, 0, 0);
+      
+      // Add a slight bloom overlay from the lights
+      ctx.globalCompositeOperation = 'screen';
+      for (const light of lights) {
+        const { sx, sy } = camera.worldToScreen(light.x, light.y);
+        const radius = light.r * T * (0.95 + 0.05 * Math.sin(this.t * 8 + light.x)); // flicker
+        const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
+        grad.addColorStop(0, light.color);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 }
 

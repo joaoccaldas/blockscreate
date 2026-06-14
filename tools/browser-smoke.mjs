@@ -22,6 +22,7 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', msg => console.log('PAGE LOG:', msg.text()));
     await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
     assert(await page.locator('#dailyCard').isHidden(), `${config.name}: daily should wait until a return visit`, errors);
     assert(await page.locator('#prologueBtn').isVisible(), `${config.name}: story prologue must be explicit on landing`, errors);

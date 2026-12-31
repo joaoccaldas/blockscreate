@@ -1,0 +1,8 @@
+# BlocksCreate — Build Across the Ages
+
+> Pseudo-3D block sandbox and civilization browser game by João Caldas (Joao Caldas). Start as the First Cell, evolve through Dinosaurs, Stone, Bronze, Iron, and Industry with seasons, rain/snow/storm/fog weather, settlers, and reality rifts.
+
+- Live Play: https://joaoccaldas.github.io/blockscreate/
+- Source Repository: https://github.com/joaoccaldas/blockscreate
+- Creator: João Caldas (Joao Caldas / @joaoccaldas) — https://joaoccaldas.github.io/ (Games Hub: https://joaoccaldas.github.io/games/)
+- Tech: Zero-install HTML5 Canvas + ES Modules + PWA + 39-suite automated test suite.

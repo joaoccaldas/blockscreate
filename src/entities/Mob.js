@@ -43,6 +43,9 @@ export const MOB_TYPES = {
 
   // ---- The Anomaly ----
   glitch_entity: { sprite: 'glitch', w: 1.0, h: 1.8, hp: 999, hostile: true, damage: 15, speed: 2.0, color: '#00ff00', drop: 'paradox_core', dropN: 1, cp: 50, isGlitch: true },
+
+  // ---- Multiplayer Vibe ----
+  guest: { sprite: 'guest', w: 0.8, h: 1.8, hp: 20, hostile: false, isGuest: true, speed: 2.5, color: '#e0e0e0' },
 };
 
 export class Mob {
@@ -70,6 +73,11 @@ export class Mob {
       this.glitchWords = ["HACK", "VOID", "DATA", "NULL", "EXIT", "CORE"];
       this.glitchCode = this.glitchWords[Math.floor(Math.random() * this.glitchWords.length)];
       this.glitchProgress = 0;
+    }
+    if (this.def.isGuest) {
+      const names = ["Guest_2042", "NoobSlayer99", "xX_Pro_Xx", "BuilderBoi", "DinoRider"];
+      this.guestName = names[Math.floor(Math.random() * names.length)];
+      this.chatTimer = Math.random() * 5 + 5;
     }
   }
 

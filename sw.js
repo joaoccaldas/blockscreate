@@ -3,7 +3,7 @@
  * Service Worker for offline play.
  * Bumps automatically on every release.
  */
-const CACHE_NAME = 'blockscreate-v5.67.1';
+const CACHE_NAME = 'blockscreate-v5.68.0';
 
 const ASSETS = [
   './',

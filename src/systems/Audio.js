@@ -38,6 +38,8 @@ export class Audio {
     this._musicNodes = null;
     this.currentEra = 'cell';
     this._motifTimer = null;
+    this._weatherNode = null;
+    this._weatherGain = null;
   }
 
   _ensure() {
@@ -228,9 +230,53 @@ export class Audio {
   }
 
   /** Tie ambient brightness to time of day (1 = noon, 0 = midnight). */
-  setDayFactor(f) {
+  setEnvironment(dayFactor, weather) {
     if (this.ctx && this._musicNodes) {
-      this.musicGain.gain.setTargetAtTime(0.06 + f * 0.08, this.ctx.currentTime, 0.5);
+      this.musicGain.gain.setTargetAtTime(0.06 + dayFactor * 0.08, this.ctx.currentTime, 0.5);
+    }
+    this._updateWeatherAudio(weather);
+  }
+
+  _updateWeatherAudio(weather) {
+    if (!this.soundOn) return;
+    this._ensure();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    
+    if (!this._weatherNode && (weather === 'rain' || weather === 'storm')) {
+      const bufferSize = this.ctx.sampleRate * 2;
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+      
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      
+      this._weatherGain = this.ctx.createGain();
+      this._weatherGain.gain.value = 0.0001;
+      
+      noise.connect(filter);
+      filter.connect(this._weatherGain);
+      this._weatherGain.connect(this.master);
+      noise.start();
+      
+      this._weatherNode = { noise, filter };
+    }
+    
+    if (this._weatherNode && this._weatherGain) {
+      if (weather === 'rain') {
+        this._weatherNode.filter.frequency.setTargetAtTime(800, t, 0.5);
+        this._weatherGain.gain.setTargetAtTime(0.15, t, 1.0);
+      } else if (weather === 'storm') {
+        this._weatherNode.filter.frequency.setTargetAtTime(1400, t, 0.5);
+        this._weatherGain.gain.setTargetAtTime(0.3, t, 1.0);
+      } else {
+        this._weatherGain.gain.setTargetAtTime(0.0001, t, 1.0);
+      }
     }
   }
 }

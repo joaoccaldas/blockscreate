@@ -157,6 +157,8 @@ export class Game {
     this.eraId = save.eraId;
     this.eraMods = getEraModifiers(save.eraId);
     this.clock = save.clock ?? 0;
+    this.days = save.days || 0;
+    this.weather = save.weather || 'clear';
     this.thread = save.thread || 'salvador';
     this.world = World.deserialize(save.world);
     this.player = new Player(0, 0);
@@ -285,17 +287,20 @@ export class Game {
     };
     
     // Choose a random alternate possibility (UI styles and logic change)
-    const possibilities = ['stone', 'industrial', 'stack', 'cell'];
+    const possibilities = ['stone', 'industrial', 'stack', 'cell', 'obby'];
     const randomEra = possibilities[Math.floor(Math.random() * possibilities.length)];
     
-    const tempWorld = new World({ seed: Math.random() * 1e9, eraId: randomEra });
+    // Obby is a special mechanic that doesn't correspond to an actual "Era" in the UI necessarily,
+    // we can keep the UI as the current era or "industrial" to make it look cool.
+    const isObby = randomEra === 'obby';
+    const tempWorld = new World({ seed: Math.random() * 1e9, eraId: isObby ? 'industrial' : randomEra, obby: isObby });
     const tempPlayer = new Player();
-    tempPlayer.x = 0;
-    tempPlayer.y = tempWorld.heightAt(0) - 2;
+    tempPlayer.x = tempWorld.spawn.x;
+    tempPlayer.y = tempWorld.spawn.y;
     
     this.world = tempWorld;
     this.player = tempPlayer;
-    this.eraId = randomEra;
+    this.eraId = isObby ? 'industrial' : randomEra;
     this.hud.root.dataset.era = this.eraId; // instantly apply UI styles
     this.audio?.setEra?.(this.eraId);
     
@@ -958,9 +963,22 @@ export class Game {
       if (m.mounted) { this._syncMountedCompanion(m); continue; }
       const target = this.mode === MODE.SURVIVAL ? this._mobTargetContext(m) : null;
       const hit = m.update(dt, this.world, target);
+      if (m.def.isGuest && m.chatTimer > 0) {
+        m.chatTimer -= dt;
+        if (m.chatTimer <= 0) {
+          m.chatTimer = 5 + Math.random() * 8;
+          const chats = ["plz trade?", "selling wood", "who has iron", "where is town", "lol", "brb", "follow me", "lag", "anyone want to party?", "this server is dead"];
+          this._floatText(m.x, m.y - m.h - 0.2, `<${m.guestName}> ${chats[Math.floor(Math.random() * chats.length)]}`, '#ffffff', 3.0);
+        }
+      }
       if (hit) {
-        if (hit.breakWall) this._raiderBreakWall(m, hit.breakWall, hit.dps); // siege chews through walls
-        else if (this.player.alive) {
+        if (hit.breakWall) {
+          this._raiderBreakWall(m, hit.breakWall, hit.dps); // siege chews through walls
+        } else if (target && target !== this.player && target.hurt) {
+          const dead = target.hurt(hit.damage || 4);
+          this.particles.burst(target.x, target.y - target.h / 2, '#cf5d6a', 8);
+          if (dead) this.mobs.splice(this.mobs.indexOf(target), 1);
+        } else if (this.player.alive && (!target || target === this.player)) {
           if (hit.sap) this._sapCell(hit.sap, m);   // phage drains stability, doesn't maul
           else if (hit.damage) this._damagePlayer(hit.damage, `a ${m.type}`);
         }
@@ -987,9 +1005,16 @@ export class Game {
     this.floaters.update(dt);
     this.combo.update(dt); // lets a streak time out when you stop acting
 
-    this.clock = (this.clock + dt) % C.DAY_LENGTH;
+    this.clock = this.clock + dt;
+    if (this.clock >= C.DAY_LENGTH) {
+      this.clock = this.clock % C.DAY_LENGTH;
+      this.days = (this.days || 0) + 1;
+      this._rollWeather();
+    }
     this.world.clock = this.clock;
-    this.audio?.setDayFactor(this.dayFactor());
+    this.world.season = Math.floor((this.days || 0) / 5) % 4;
+    this.world.weather = this.weather;
+    this.audio?.setEnvironment(this.dayFactor(), this.weather);
     this._updateWorldEvents(dt);
 
     this.camera.follow(this.player, dt);
@@ -1627,17 +1652,52 @@ export class Game {
 
   get reduceMotion() { return !!this.settings?.get('reduceMotion'); }
 
+  _rollWeather() {
+    const r = Math.random();
+    const s = this.world?.season || 0;
+    // 0=Spring, 1=Summer, 2=Autumn, 3=Winter
+    if (s === 0) { // Spring: 40% rain, 10% storm
+      if (r < 0.4) this.weather = 'rain';
+      else if (r < 0.5) this.weather = 'storm';
+      else this.weather = 'clear';
+    } else if (s === 1) { // Summer: mostly clear, 10% storm
+      if (r < 0.1) this.weather = 'storm';
+      else this.weather = 'clear';
+    } else if (s === 2) { // Autumn: 30% fog, 20% rain
+      if (r < 0.3) this.weather = 'fog';
+      else if (r < 0.5) this.weather = 'rain';
+      else this.weather = 'clear';
+    } else { // Winter: 50% snow, 10% clear
+      if (r < 0.5) this.weather = 'snow';
+      else if (r < 0.8) this.weather = 'fog';
+      else this.weather = 'clear';
+    }
+  }
+
   _ambientWeather(dt) {
     if (this.reduceMotion) return; // accessibility: no drifting particles
     const theme = getEraTheme(this.eraId, this.world?.variant);
-    if (!theme.weather || theme.weather === 'none' || !theme.weatherRate) return;
-    this._weatherAccum = (this._weatherAccum || 0) + dt * theme.weatherRate;
+    
+    // Base era theme weather
+    let weatherType = theme.weather;
+    let rate = theme.weatherRate || 0;
+    
+    // Dynamic simulation weather (rain, snow, storm, fog) overriding base
+    if (this.eraId !== 'cell' && this.weather && this.weather !== 'clear') {
+      weatherType = this.weather;
+      rate = this.weather === 'storm' ? 40 : (this.weather === 'rain' || this.weather === 'snow' ? 20 : 10);
+      if (this.weather === 'fog') rate = 5;
+    }
+
+    if (!weatherType || weatherType === 'none' || !rate) return;
+
+    this._weatherAccum = (this._weatherAccum || 0) + dt * rate;
     while (this._weatherAccum >= 1) {
       this._weatherAccum -= 1;
       const cam = this.camera;
       const x = cam.x + (Math.random() - 0.5) * cam.tilesX;
       const yTop = cam.y - cam.tilesY / 2 - 1;
-      switch (theme.weather) {
+      switch (weatherType) {
         case 'leaves':
           this.particles.spawn(x, yTop + Math.random() * 2, (Math.random() - 0.5) * 1.5, 1.2,
             { color: ['#5a9e3f', '#6fc04e', '#caa55a'][(Math.random() * 3) | 0], life: 4, size: 0.12, gravity: 1.5 });
@@ -1657,6 +1717,15 @@ export class Game {
         case 'bubbles':
           this.particles.spawn(x, cam.y + cam.tilesY / 2, (Math.random() - 0.5) * 0.4, -1.5,
             { color: 'rgba(180,255,245,0.65)', life: 4, size: 0.12, gravity: -0.2 });
+          break;
+        case 'rain':
+        case 'storm':
+          this.particles.spawn(x, yTop, (Math.random() - 0.2) * 0.5, 4.0,
+            { color: 'rgba(150, 180, 255, 0.6)', life: 2, size: 0.05, gravity: 3.5 });
+          break;
+        case 'fog':
+          this.particles.spawn(x, cam.y + (Math.random() - 0.5) * cam.tilesY, 0.5 + Math.random(), 0,
+            { color: 'rgba(200, 200, 200, 0.1)', life: 6, size: 0.4, gravity: 0 });
           break;
         default: break;
       }
@@ -1788,6 +1857,26 @@ export class Game {
 
   _doInteract() {
     if (this.isDead || this.paused) return;
+
+    // 1. Check for nearby Settlers to interact with (Exile)
+    if (this.settlers?.settlers) {
+      for (let i = 0; i < this.settlers.settlers.length; i++) {
+        const s = this.settlers.settlers[i];
+        if (Math.hypot(s.x - this.player.x, s.y - this.player.y) < 2.5) {
+          if (s.isImpostor) {
+            this.hud?.toast('🔪 You exiled the Impostor!', 3000);
+            this.civ.addCP(10);
+          } else {
+            this.hud?.toast('😢 You exiled an innocent settler... (-5 CP)', 3000);
+            this.civ.addCP(-5);
+          }
+          this.settlers.settlers.splice(i, 1);
+          return;
+        }
+      }
+    }
+
+    // 2. Check for normal block interactions
     const target = this._getInteractTarget();
     if (target) {
       target.block.interact(this, target.x, target.y);
@@ -2190,10 +2279,17 @@ export class Game {
           const id = this.world.get(x, y);
           if (id !== ids.seedling && id !== ids.green) continue;
           if (this.world.get(x, y + 1) !== ids.plot) continue;
-          const nearWater = this._nearBlock(x, y, blockId('water'), 3);
+          const seasonBoost = this.world?.season === 0 ? 1.5 : (this.world?.season === 3 ? 0 : 1);
+          const isRaining = this.weather === 'rain' || this.weather === 'storm';
+          const nearWater = isRaining || this._nearBlock(x, y, blockId('water'), 3);
           const crop = this.eraMods?.cropGrowth || 1; // branch identity: Flora cultivates fast
-          const chance = (id === ids.seedling ? 0.45 : 0.32) * (nearWater ? 1.45 : 1) * (drought ? 0.35 : 1) * crop;
-          if (Math.random() > chance) continue;
+          const chance = (id === ids.seedling ? 0.45 : 0.32) * (nearWater ? 1.45 : 1) * (drought ? 0.35 : 1) * crop * seasonBoost;
+          
+          if (this.world?.season === 3 && Math.random() < 0.2) {
+             this.world.set(x, y, 0); // crops die in winter
+             continue;
+          }
+          if (chance <= 0 || Math.random() > chance) continue;
           this.world.set(x, y, id === ids.seedling ? ids.green : ids.ripe);
           if (!this.reduceMotion && Math.random() < 0.5) {
             this.particles.burst(x + 0.5, y + 0.5, '#d9b84a', 3, { gravity: 3, life: 0.4 });
@@ -2208,9 +2304,10 @@ export class Game {
     this._floraTimer = (this._floraTimer || 0) + dt;
     if (this._floraTimer < 5) return;
     this._floraTimer = 0;
+    if (this.world.season === 3) return; // Flora sleeps in winter
 
     const vineId = blockId('giant_vine');
-    if (vineId === 0) return; // not defined
+    const saplingId = blockId('sapling');
 
     const cx = Math.floor(this.player.x);
     const cy = Math.floor(this.player.y);
@@ -2218,7 +2315,12 @@ export class Game {
       const rx = cx + Math.floor((Math.random() - 0.5) * 40);
       const ry = cy + Math.floor((Math.random() - 0.5) * 30);
       const target = this.world.get(rx, ry);
-      if (target === vineId) {
+      if (target === saplingId) {
+        if (Math.random() < 0.2) {
+          this.world.growTree(rx, ry);
+          if (!this.reduceMotion) this.particles.burst(rx + 0.5, ry + 0.5, '#6ea647', 8, { gravity: 2, life: 0.6 });
+        }
+      } else if (target === vineId) {
         // Grow upwards
         if (this.world.get(rx, ry - 1) === 0) {
           if (Math.random() < 0.4) {
@@ -2502,16 +2604,43 @@ export class Game {
 
   _trackAnimalFriendship(dt) {
     if (this.mode !== MODE.SURVIVAL || !this.mobs.length) return;
+    
+    // Legacy / stone age passive bonding
     const near = this.mobs.some((m) => Math.hypot(m.x - this.player.x, m.y - this.player.y) < 3);
-    this.animalPeaceTime = near ? this.animalPeaceTime + dt : Math.max(0, this.animalPeaceTime - dt * 0.5);
+    this.animalPeaceTime = near ? (this.animalPeaceTime || 0) + dt : Math.max(0, (this.animalPeaceTime || 0) - dt * 0.5);
     if (this.eraId === 'stone') {
-      const nearGrazer = this.mobs.some((m) => (m.type === 'stego' || m.type === 'trike') &&
-        Math.hypot(m.x - this.player.x, m.y - this.player.y) < 4);
+      const nearGrazer = this.mobs.some((m) => (m.type === 'stego' || m.type === 'trike') && Math.hypot(m.x - this.player.x, m.y - this.player.y) < 4);
       this.grazerBondTime = nearGrazer ? (this.grazerBondTime || 0) + dt : Math.max(0, (this.grazerBondTime || 0) - dt * 0.35);
       if ((this.grazerBondTime || 0) >= 10 && !this.mobs.some((m) => m.tamed)) {
-        const grazer = this.mobs.find((m) => (m.type === 'stego' || m.type === 'trike') &&
-          Math.hypot(m.x - this.player.x, m.y - this.player.y) < 4);
+        const grazer = this.mobs.find((m) => (m.type === 'stego' || m.type === 'trike') && Math.hypot(m.x - this.player.x, m.y - this.player.y) < 4);
         if (grazer) this._tameGrazer(grazer);
+      }
+    }
+
+    // Active feeding taming
+    const hasFood = ['wheat_ripe', 'raw_food'].includes(this.inventory.selectedItem()?.id);
+
+    for (const mob of this.mobs) {
+      if (mob.hostile || mob.isGlitch || mob.tamed) continue;
+      
+      const dist = Math.hypot(mob.x - this.player.x, mob.y - this.player.y);
+      if (dist < 4 && hasFood) {
+        mob.tameProgress = (mob.tameProgress || 0) + dt;
+        if (mob.tameProgress > 5) {
+          this._tameGrazer(mob);
+        }
+      }
+    }
+
+    // Produce goods periodically
+    for (const mob of this.mobs) {
+      if (!mob.tamed) continue;
+      mob.produceTimer = (mob.produceTimer || 0) + dt;
+      if (mob.produceTimer > 120) { // every ~2 real-time minutes
+        mob.produceTimer = 0;
+        this.inventory.add('raw_food', 1);
+        this.particles.burst(mob.x, mob.y, '#fff', 5);
+        this.hud?.toast(`Your ${mob.type} produced goods!`, 2000);
       }
     }
   }
@@ -2524,7 +2653,7 @@ export class Game {
     this.powerups?.grant?.('grazer_bond');
     this.audio?.play('objective');
     this.particles.fountain(grazer.x, grazer.y - 1, ['#6fc04e', '#f4d24a', '#fff'], 24);
-    this.hud?.bigToast(`🌿 <b>Grazer companion</b><br><small>Your bond turned a ${grazer.type} into a town guardian.</small>`, 3200);
+    this.hud?.toast(`🌿 <b>${grazer.type} tamed</b>`, 3200);
   }
 
   _cycleCompanionCommand() {
@@ -2663,6 +2792,16 @@ export class Game {
       }
       return this.player;
     }
+    
+    // Ecosystem balance: predators hunt prey if player is far or prey is closer
+    if (mob && (mob.type === 'raptor' || mob.type === 'rex' || mob.type === 'alpha_raptor')) {
+      const prey = this.mobs.find(m => (m.type === 'stego' || m.type === 'trike' || m.tamed) && m !== mob && Math.hypot(m.x - mob.x, m.y - mob.y) < 15);
+      const playerDist = Math.hypot(this.player.x - mob.x, this.player.y - mob.y);
+      if (prey && (!this.player.alive || playerDist > 10 || Math.hypot(prey.x - mob.x, prey.y - mob.y) < playerDist)) {
+        return prey;
+      }
+    }
+
     if (this.eraId === 'stone') {
       const packPressure = this.mobs.filter((m) => (m.type === 'raptor' || m.type === 'alpha_raptor') &&
         Math.hypot(m.x - this.player.x, m.y - this.player.y) < 10).length;
@@ -2836,7 +2975,7 @@ export class Game {
       this.settlers.setHome(Math.round(this.player.x), Math.round(this.player.y));
       this.hud?.toast('🏘️ Your settlement attracts its first villagers', 2600);
     }
-    const out = this.settlers.update(dt, this.world, this.civ);
+    const out = this.settlers.update(dt, this.world, this.civ, this.player);
     if (out.cp > 0) this.civ.addCP(out.cp * (this.powerups?.multiplier('cpMultiplier') || 1));
     // Farmers feed the town: a fed settlement slowly tops up the player's
     // hunger near home, so growing a food economy has a survival payoff.
@@ -2871,7 +3010,13 @@ export class Game {
 
     const table = wantHostile ? theme.hostile : theme.passive;
     if (!table || !table.length) return;
-    const type = weightedPick(table);
+    let type = weightedPick(table);
+    
+    // Roblox multiplayer vibe: 10% chance to spawn a Guest instead of normal mob
+    if (!wantHostile && Math.random() < 0.1 && !theme.float) {
+      type = 'guest';
+    }
+
     if (!type || !MOB_TYPES[type]) return;
 
     if (theme.float) this._spawnFloatMob(type);

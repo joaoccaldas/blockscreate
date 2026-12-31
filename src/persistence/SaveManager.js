@@ -15,6 +15,8 @@ export const SaveManager = {
       mode: game.mode,
       eraId: game.eraId,
       clock: game.clock,
+      days: game.days,
+      weather: game.weather,
       world: game.world.serialize(),
       player: game.player.serialize(),
       inventory: game.inventory.serialize(),
@@ -151,6 +153,8 @@ export const SaveManager = {
     save.mode = save.mode || 'survival';
     save.eraId = save.eraId || 'cell';
     save.clock = typeof save.clock === 'number' ? save.clock : 0;
+    save.days = typeof save.days === 'number' ? save.days : 0;
+    save.weather = save.weather || 'clear';
     save.crafted = save.crafted || [];
     save.civ = save.civ || {};
     save.civ.builtCells = save.civ.builtCells || [];

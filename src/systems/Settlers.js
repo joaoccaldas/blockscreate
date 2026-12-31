@@ -103,11 +103,12 @@ export class Settler {
   }
 
   serialize() {
-    return { x: this.x, y: this.y, role: this.role };
+    return { x: this.x, y: this.y, role: this.role, isImpostor: this.isImpostor };
   }
 
   static load(d) {
     const s = new Settler(d.x, d.y, d.role);
+    if (d.isImpostor) s.isImpostor = true;
     return s; // transient target is recomputed in-world; not persisted
   }
 }
@@ -169,7 +170,7 @@ export class SettlerManager {
    *
    * @returns {{cp:number, produced:object, guards:number}} this frame's output.
    */
-  update(dt, world, civ) {
+  update(dt, world, civ, player) {
     if (!this.home) return { cp: 0, produced: {}, guards: 0 };
     const cap = this.capacity(civ);
 
@@ -184,6 +185,22 @@ export class SettlerManager {
     let guards = 0;
     const produced = {};
     for (const s of this.settlers) {
+      if (s.isImpostor) {
+        // Impostors fake tasks and occasionally sabotage when the player is far.
+        s.target = null;
+        s.update(dt, world, this.home); // just wander
+        
+        // Sabotage: occasionally steal from stock if player is far away
+        if (player && Math.hypot(s.x - player.x, s.y - player.y) > 20 && Math.random() < 0.05) {
+          const keys = Object.keys(this.stock).filter(k => this.stock[k] > 0);
+          if (keys.length > 0) {
+            const k = keys[Math.floor(Math.random() * keys.length)];
+            this.stock[k]--;
+          }
+        }
+        continue;
+      }
+
       if (s.role === 'guard') guards++;
 
       // Farmers seek nearby crop plots; ripe crops are harvested, young crops
@@ -275,7 +292,12 @@ export class SettlerManager {
     const hx = this.home.x + Math.round((Math.random() - 0.5) * 8);
     const x = Math.max(1, Math.min(world.width - 2, hx));
     const surf = world.heightMap[x] ?? Math.floor(world.height / 2);
-    this.settlers.push(new Settler(x + 0.5, surf, this._neededRole()));
+    const s = new Settler(x + 0.5, surf, this._neededRole());
+    // "Among Us" Impostor mechanic: 10% chance if we have 3+ settlers and no active impostor
+    if (this.settlers.length >= 3 && Math.random() < 0.1 && !this.settlers.some(set => set.isImpostor)) {
+      s.isImpostor = true;
+    }
+    this.settlers.push(s);
   }
 
   _cropIds() {

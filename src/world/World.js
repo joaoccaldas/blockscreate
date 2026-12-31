@@ -47,9 +47,10 @@ export const ERA_BIOMES = {
 };
 
 export class World {
-  constructor({ seed, eraId, width = C.WORLD_W, height = C.WORLD_H, originX = 0, chunks = null, thread = 'salvador' }) {
+  constructor({ seed, eraId, width = C.WORLD_W, height = C.WORLD_H, originX = 0, chunks = null, thread = 'salvador', obby = false }) {
     this.seed = seed >>> 0;
     this.eraId = eraId;
+    this.isObby = obby;
     this.thread = thread;
     this.originX = originX;
     this.width = width;
@@ -96,16 +97,59 @@ export class World {
   /** Procedurally fill the grid based on seed + era. */
   generate() {
     const ID = blockIds();
-    for (let x = 0; x < this.width; x++) this.generateColumn(x, ID);
-    if (this.eraId !== 'cell') {
-      for (let x = 0; x < this.width; x++) this.carveColumn(x, ID, getEra(this.eraId));
+    if (this.isObby) {
+      this.generateObby(ID);
+    } else {
+      for (let x = 0; x < this.width; x++) this.generateColumn(x, ID);
+      if (this.eraId !== 'cell') {
+        for (let x = 0; x < this.width; x++) this.carveColumn(x, ID, getEra(this.eraId));
+      }
+      this.scatterTrees(ID, 0, this.width);
+      this.scatterClues(ID, 0, this.width);
+      this.scatterPOIs(ID, 0, this.width);
     }
-    this.scatterTrees(ID, 0, this.width);
-    this.scatterClues(ID, 0, this.width);
-    this.scatterPOIs(ID, 0, this.width);
     this.markGeneratedRange(0, this.width);
     this.modifiedChunks.clear();
-    this.findSpawn();
+    if (!this.isObby) this.findSpawn(); // generateObby sets its own spawn
+  }
+
+  generateObby(ID) {
+    // A linear obstacle course of floating platforms over a lava pit
+    const lavaLevel = this.height - 10;
+    for (let x = 0; x < this.width; x++) {
+      for (let y = lavaLevel; y < this.height; y++) {
+        this.grid[this.idx(x, y)] = (y === this.height - 1) ? ID.bedrock : (ID.lava || ID.water || AIR);
+      }
+    }
+    
+    // Spawn platform
+    for (let x = 10; x < 15; x++) {
+      this.grid[this.idx(x, lavaLevel - 15)] = ID.stone;
+    }
+    this.spawn = { x: 12, y: lavaLevel - 16 };
+
+    // Generate jump platforms
+    let cx = 18;
+    let cy = lavaLevel - 15;
+    while (cx < this.width - 20) {
+      // jump gap
+      cx += 3 + Math.floor(Math.random() * 3);
+      cy += (Math.random() < 0.5 ? -1 : 1) * Math.floor(Math.random() * 3);
+      const platW = 2 + Math.floor(Math.random() * 2);
+      for (let w = 0; w < platW; w++) {
+        if (this.inBounds(cx + w, cy)) {
+          this.grid[this.idx(cx + w, cy)] = Math.random() < 0.2 ? (ID.glass || ID.wood) : ID.stone;
+        }
+      }
+      cx += platW;
+    }
+    
+    // End platform with a visual prize
+    for (let x = cx; x < cx + 5; x++) {
+      if (this.inBounds(x, cy)) this.grid[this.idx(x, cy)] = ID.gold_block || ID.stone;
+    }
+    
+    for (let x = 0; x < this.width; x++) this.recomputeColumnTop(x);
   }
 
   /**
@@ -343,6 +387,36 @@ export class World {
     const left = x < margin ? amount : 0;
     const right = x > this.width - margin ? amount : 0;
     return this.expand({ left, right });
+  }
+
+  growTree(x, y) {
+    const ID = this.ID;
+    const surf = y + 1;
+    const base = this.get(x, surf);
+    if (base !== ID.grass && base !== ID.dirt) return false;
+    
+    // Check space
+    for (let dy = y; dy >= y - 4; dy--) {
+      if (this.inBounds(x, dy) && this.get(x, dy) !== ID.air && this.get(x, dy) !== blockId('sapling')) return false;
+    }
+
+    const h = 4 + Math.floor(Math.random() * 3);
+    const topY = surf - h;
+    for (let dy = surf - 1; dy >= topY; dy--) {
+      if (this.inBounds(x, dy)) this.set(x, dy, ID.log);
+    }
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 1; dy++) {
+        const lx = x + dx;
+        const ly = topY + dy;
+        if (Math.abs(dx) === 2 && dy <= -1) continue;
+        if (this.inBounds(lx, ly) && this.get(lx, ly) === AIR) {
+          this.set(lx, ly, ID.leaves);
+        }
+      }
+    }
+    this._recomputeLighting();
+    return true;
   }
 
   scatterTrees(ID, start = 0, count = this.width) {
